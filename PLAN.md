@@ -2,17 +2,13 @@
 
 ## Assignments
 
-**Current: 0A only.** [SPEC.md](SPEC.md) defines the MVP. Both workers may start now. No 0B work before user approval.
-
-- **Worker 1 — build.** Own only `Cargo.toml`, `Cargo.lock` and `src/main.rs`. Complete the first two 0A items. Build stripped arm64 release with the [checks](#checks) below. Verify the label appears and close quits. Report the exact binary path, SHA-256, profile, enabled features and check results to the PM. Freeze that build for measurement; no further edits or rebuilds until requested.
-- **Worker 2 — instrumentation.** Own only `scripts/bench.ts`. Audit pinned Rune features and available Instruments tools. Use TypeScript with Bun built-ins and macOS tools, no shell script, packages or app dependencies. `bun scripts/bench.ts <release-binary>` emits one JSON line per run: UTC, build revision, host, SHA-256, architecture, deployment target, bytes, idle CPU and RSS with units per [protocol](#measurement-protocol). Use `null` for unavailable readings. Clean up only the launched child, including on interruption. Include a small self-check. Report how to verify first paint, Metal and energy separately.
-- **PM — this planning session.** Review both changes, verify the frozen binary identity, run the benchmark and retain comparable results. Check first paint and GPU activity with Instruments, not process spawn or linkage. Update [results](#results), report gaps and request approval.
+**0A blocked: the static window redraws at display rate.** PM ran the build and benchmark on main. No worker tasks open. Review [results](#results) before authorizing a focused idle-render investigation. Do not start 0B yet. [SPEC.md](SPEC.md) defines the MVP.
 
 ## 0A — measure Rune before building the table
 
-- [ ] Create one root Cargo binary with only `src/main.rs` and a lockfile. The PM initialized `main` and excluded `/target/` and the local `neohtop/` reference from Git.
-- [ ] Open a native window with one label. Only dependency: [Rune](https://github.com/anomalyco/rune/tree/fdd556d06cf154b9c5667f1b04d272b6dcada424) pinned to `fdd556d06cf154b9c5667f1b04d272b6dcada424`. Disable defaults; try `metal-backend`, `uber-shaders` and `accessibility`. Check the pinned `examples/launch-floor` for startup and fonts. Add only proven needs.
-- [ ] Run [checks](#checks). Record stripped bytes, launch to first paint, idle RSS/CPU, resolved features and native Metal activity under [results](#results). Mark unavailable measurements explicitly. No table, simulated data or `sysinfo` yet.
+- [x] Create one root Cargo binary with only `src/main.rs` and a lockfile. The PM initialized `main` and excluded `/target/` and the local `neohtop/` reference from Git.
+- [x] Open a native window with one label. Only dependency: [Rune](https://github.com/anomalyco/rune/tree/fdd556d06cf154b9c5667f1b04d272b6dcada424) pinned to `fdd556d06cf154b9c5667f1b04d272b6dcada424`. Disable defaults; try `metal-backend`, `uber-shaders` and `accessibility`. Check the pinned `examples/launch-floor` for startup and fonts. Add only proven needs.
+- [x] Run [checks](#checks). Record stripped bytes, launch to first paint, idle RSS/CPU, resolved features and native Metal activity under [results](#results). Mark unavailable measurements explicitly. No table, simulated data or `sysinfo` yet.
 - [ ] **Stop for user review.** Report the baseline and wait for approval before 0B. If the empty window exceeds the budget, investigate before adding more UI.
 
 ## 0B — prove the UI
@@ -55,6 +51,8 @@ bin=target/aarch64-apple-darwin/release/topppp
 file "$bin"
 xcrun vtool -show-build "$bin"
 wc -c < "$bin"
+# Only for a clean build of HEAD; otherwise pass the actual build revision.
+BUILD_REVISION=$(git rev-parse HEAD) RUNE_GPU_LOG=1 bun scripts/bench.ts "$bin" >> benchmarks.jsonl
 ```
 
 Confirm arm64 only, the intended minimum OS and release features. Inspect actual shipped bytes, not `target/` or the lockfile. Verify the app on hardware; a successful compile is not a GPU check.
@@ -75,4 +73,8 @@ Use the M1 Max on macOS 15.7.7 as the first baseline. Record the chip, OS, displ
 
 ## Results
 
-Not measured yet. Replace this line with one entry per milestone (0A empty window, 0B simulated, 2 live): build, workload, measurements, limits and decision.
+**0A · 1a31448 · static label · [history](benchmarks.jsonl).** M1 Max, macOS 15.7.7, 50 Hz, low power off, Rust 1.99.1, stripped release. Rune defaults off; `text-system` enables native text instead of the lean no-op glyph path. No CPU boot renderer or runtime WGSL compiler in the resolved features.
+
+- 12,468,544 bytes (passes). After 30 s warm-up, 60 s mean: 77.22 MB RSS and 8.30% of one core (both miss). No sampler or process rows.
+- Separate 5 s Instruments Metal System Trace: 149 command buffer submissions and 149 presentation callbacks for topppp during seconds 2–5 (~50/s). First presentation callback at trace +1,063 ms includes 923 ms of instrumented process creation. Not a cold launch measurement. Raw trace stays local at `target/baseline.trace`.
+- WindowServer confirmed an on-screen window. Label appearance, manual close and energy usage remain unchecked. Next proposed experiment: isolate the recurring redraw, then repeat the same idle run and trace before adding UI.
