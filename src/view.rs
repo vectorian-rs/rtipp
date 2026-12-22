@@ -43,13 +43,14 @@ fn compare<T: PartialOrd>(a: Option<T>, b: Option<T>, desc: bool) -> Ordering {
 
 impl State {
     fn at(&self, index: usize) -> &Row {
-        &self.capture.rows[self.order[index]]
+        &self.capture.as_ref().unwrap().rows[self.order[index]]
     }
 
     pub fn reorder(&mut self) {
         let query = self.query.text.trim().to_lowercase();
         let pid = query.parse::<u32>().ok();
-        let rows = &self.capture.rows;
+        let Some(capture) = &self.capture else { return };
+        let rows = &capture.rows;
         self.order.clear();
         self.order.extend((0..rows.len()).filter(|&i| {
             query.is_empty()
@@ -77,7 +78,7 @@ impl State {
     fn selection_index(&self) -> Option<usize> {
         let id = self.selected?;
         self.order.iter().position(|&i| {
-            let r = &self.capture.rows[i];
+            let r = &self.capture.as_ref().unwrap().rows[i];
             (r.pid, r.start) == id
         })
     }
@@ -178,10 +179,10 @@ fn label(value: impl Into<String>, color: Color) -> El {
 }
 
 fn summary(s: &State) -> El {
-    let c = &s.capture;
-    let time =
-        c.at.duration_since(UNIX_EPOCH)
-            .map_or_else(|_| "—".into(), |d| duration(d.as_secs() % 86400));
+    let c = s.capture.as_ref();
+    let time = c
+        .and_then(|c| c.at.duration_since(UNIX_EPOCH).ok())
+        .map_or_else(|| "—".into(), |d| duration(d.as_secs() % 86400));
     let action = if s.paused { "Resume" } else { "Pause" };
     let metric = |name: &str, value: String| {
         col()
@@ -195,13 +196,18 @@ fn summary(s: &State) -> El {
         .justify_between()
         .px(20.0)
         .h(78.0)
-        .child(metric("System CPU", percent(c.cpu)))
+        .child(metric("System CPU", percent(c.and_then(|c| c.cpu))))
         .child(metric(
             "Memory used / total",
-            format!("{} / {}", memory(c.used), memory(c.total)),
+            c.map_or_else(
+                || "—".into(),
+                |c| format!("{} / {}", memory(c.used), memory(c.total)),
+            ),
         ))
         .child(metric(
-            if s.paused {
+            if s.error.is_some() && c.is_some() {
+                "Stale · UTC"
+            } else if s.paused {
                 "Paused · UTC"
             } else {
                 "Updated · UTC"
@@ -221,7 +227,7 @@ fn summary(s: &State) -> El {
                 .fill(accent())
                 .hover(Color::srgb(0x99f4e3))
                 .child(label(action, Color::srgb(0x062b2e)))
-                .on_press(|s: &mut State| s.paused = !s.paused),
+                .on_press(State::toggle),
         )
 }
 
@@ -347,7 +353,11 @@ pub fn window(s: &State, cx: &mut Cx<State>) -> El {
         .on_input_key(shortcut);
     let rows = if s.order.is_empty() {
         col().w_full().h(90.0).center().child(label(
-            if s.query.text.trim().is_empty() {
+            if s.capture.is_none() {
+                s.error
+                    .as_deref()
+                    .unwrap_or(if s.paused { "Paused" } else { "Loading…" })
+            } else if s.query.text.trim().is_empty() {
                 "No processes"
             } else {
                 "No matches"
@@ -435,9 +445,28 @@ mod tests {
         }
     }
 
+    fn state() -> State {
+        let mut s = State::new();
+        s.apply((0, Ok(capture(0))));
+        s
+    }
+
+    #[test]
+    fn reject_late_result_and_recover_from_failure() {
+        let mut s = state();
+        s.toggle();
+        s.toggle();
+        assert!(!s.apply((0, Ok(capture(1)))));
+        assert!(s.apply((2, Err("failed".into()))));
+        assert!(s.error.is_some());
+        assert_eq!(s.capture.as_ref().unwrap().at, UNIX_EPOCH);
+        assert!(s.apply((2, Ok(capture(2)))));
+        assert!(s.error.is_none());
+    }
+
     #[test]
     fn raw_sort_missing_last_and_stable_ties() {
-        let mut s = State::new(capture(0));
+        let mut s = state();
         assert_eq!(s.order, [2, 3, 1, 0]);
         s.sort(Cpu);
         assert_eq!(s.order, [1, 2, 3, 0]);
@@ -446,7 +475,7 @@ mod tests {
 
     #[test]
     fn search_literal_name_or_exact_pid() {
-        let mut s = State::new(capture(0));
+        let mut s = state();
         for (query, expected) in [
             ("  cAFÉ ", Some(2)),
             ("321", Some(1)),
@@ -461,28 +490,28 @@ mod tests {
 
     #[test]
     fn follow_identity_not_position_or_reused_pid() {
-        let mut s = State::new(capture(0));
+        let mut s = state();
         let r = s.at(0);
         let id = (r.pid, r.start);
         s.selected = Some(id);
         s.sort(Memory);
         s.paused = true;
-        s.apply(capture(1));
-        assert_eq!(s.capture.at, UNIX_EPOCH);
+        s.apply((0, Ok(capture(1))));
+        assert_eq!(s.capture.as_ref().unwrap().at, UNIX_EPOCH);
         s.paused = false;
         for tick in 1..=3 {
             let mut next = capture(tick);
             next.rows.reverse();
-            s.apply(next);
+            s.apply((0, Ok(next)));
             assert_eq!(s.selected, Some(id));
             assert_eq!(s.at(s.selection_index().unwrap()).pid, id.0);
         }
         let mut reused = capture(4);
         reused.rows[2].start = Some(42);
-        s.apply(reused);
+        s.apply((0, Ok(reused)));
         assert_eq!(s.selected, None);
         s.selected = Some((321, None));
-        s.apply(capture(5));
+        s.apply((0, Ok(capture(5))));
         assert_eq!(s.selected, None);
     }
 }

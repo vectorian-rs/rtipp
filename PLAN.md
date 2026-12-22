@@ -2,22 +2,9 @@
 
 ## Assignments
 
-**User approved moving past 0A to a live prototype.** Run 0B and Phase 1 in parallel. Target a native demo within 2–3 hours of kickoff, not a release. Stop performance investigations for now. Keep the [baseline](#results); revisit static redraw, CPU, RSS and size before release. [SPEC.md](SPEC.md) still defines the MVP.
+**Live prototype on main — ready for user review.** Worker 2's sampler (71900e3) and Worker 1's UI (ca98600) are merged. No open worker tasks. PM owns the demo and follow-up. Performance targets are not prototype blockers.
 
-Start both worktrees from the same planning commit. No Git remote is configured: these are local reviews, not hosted PRs. Verify your branch before committing. Do not edit the other worktree or merge into main.
-
-- **Worker 1 — UI** · `feat/process-ui` in `../topppp-ui`. Own src/main.rs, src/view.rs and Rune features in Cargo.toml/Cargo.lock. Get a scrollable summary and table on screen with invented rows first. Then search, sort, selection, keyboard and pause controls. Keep the existing Metal build; add only needed features. Use a temporary local fixture matching the contract below. PM removes it at integration.
-- **Worker 2 — readings** · `feat/live-sample` in `../topppp-sample`. Own `src/sample.rs` and sysinfo in Cargo.toml/Cargo.lock. Implement the synchronous sampler and tests below. Temporarily add `mod sample;` to your local main.rs for `cargo test --locked`; remove it before handoff. No UI, scheduler or live data in output.
-- **PM — integration on main.** Review sample first, then UI. Keep both dependency changes, regenerate the combined lockfile with Cargo if necessary and inspect the diff. Replace the fixture with a single interruptible worker, wire pause/resume and shutdown, and run [checks](#checks) and the native demo. Do not merge investigation builds. Workers report commit SHA, checks, gaps and blockers at handoff; flag blockers immediately.
-
-**Shared contract** (`src/sample.rs`, public fields, std types). `Sampler::new()`, `Sampler::capture(&mut self) -> Result<Capture, String>`; recreate on resume. Bytes, seconds, CPU percent; unknown CPU is `None`. Agree changes with PM first.
-
-```rust
-struct Capture { at: SystemTime, cpu: Option<f32>, used: u64, total: u64, rows: Vec<Row> }
-struct Row { pid: u32, start: Option<u64>, name: String, status: String, cpu: Option<f32>, rss: Option<u64>, runtime: Option<u64> }
-```
-
-**Checkpoints from kickoff:** 45 min — show fixture and verify two reads independently. 90 min — hand off runnable slices, integrate live rows first. 2–3 h — demonstrate search by name/PID, memory sort, selection across three refreshes, pause/search/resume and clean quit. If behind, show the live read-only table first and list missing interactions. Defer fixture stress tests, performance comparisons and release verification, not privacy or correctness.
+Run `target/aarch64-apple-darwin/release/topppp` after the [checks](#checks). Search by name/PID, sort by memory, select a process and follow it across three updates. Pause, search and sort, then resume and quit. Report functional issues first; do not share live process data.
 
 ## 0A — measure Rune before building the table
 
@@ -28,8 +15,8 @@ struct Row { pid: u32, start: Option<u64>, name: String, status: String, cpu: Op
 
 ## 0B — prove the UI
 
-- [ ] Add `text-edit` and `virtual-list` as needed. Build the summary and controls, then the table.
-- [ ] In `src/main.rs` and `src/view.rs`, render the specified window with 2,000 deterministic invented rows. Include long and non-ASCII names, ties, zeros, unknown values and a multi-core process. Use Rune’s `virtual_rows`. Wire search, sort, selection, pause and 3-second simulated changes. Do not design a provider interface around fake rows.
+- [x] Add `text-edit` and `virtual-list` as needed. Build the summary and controls, then the table.
+- [x] In `src/main.rs` and `src/view.rs`, render the specified window with 2,000 deterministic invented rows. Include long and non-ASCII names, ties, zeros, unknown values and a multi-core process. Use Rune’s `virtual_rows`. Wire search, sort, selection, pause and 3-second simulated changes. Do not design a provider interface around fake rows.
 - [ ] Exercise the fixture with Rune’s development-only `--tree`, `--snap` and `--script` support. Verify focus, search, sort and scrolling across a refresh. Check VoiceOver, keyboard navigation, font coverage and Metal presentation on the real Mac. Do not ship the fixture or headless tools.
 - [ ] Measure the stripped native window using the protocol below. Compare Rune defaults with the lean build on the same fixture and release profile. The defaults build is a temporary comparison only. Inspect resolved features rather than guessing what ships.
 
@@ -37,8 +24,9 @@ struct Row { pid: u32, start: Option<u64>, name: String, status: String, cpu: Op
 
 ## Phase 1 — live readings
 
-- [ ] In `src/sample.rs`, use `sysinfo` with only the required system features. Check the reference version (0.35.2) against macOS field semantics and refresh options before pinning. Avoid broad refreshes that request command lines, environment, disk or network data. Keep CPU baselines across readings, not across pauses or PID reuse.
-- [ ] Replace simulated changes with one interruptible worker in `src/main.rs`. Follow Rune’s `examples/background` handle update pattern. Verify delivery under a stalled UI, discard obsolete results, wake on pause/resume/quit and avoid waiting on the UI during shutdown. Remove production fake data.
+- [x] In `src/sample.rs`, use `sysinfo` with only the required system features. Check the reference version (0.35.2) against macOS field semantics and refresh options before pinning. Avoid broad refreshes that request command lines, environment, disk or network data. Keep CPU baselines across readings, not across pauses or PID reuse.
+- [x] Replace the fixture with one interruptible sampler. Rune setup/wake/poll consumes a single latest result rather than queueing callbacks. Reject results from before pause, recreate the sampler on resume and disconnect the worker when state drops.
+- [ ] Verify stalled UI delivery, sleep/wake and shutdown on hardware.
 - [ ] Wire loading, unavailable, stale, recovery and paused states. Compare readings against Activity Monitor or `ps` over equivalent windows. Distinguish resident bytes from memory footprint and one-core CPU from system CPU. Investigate disagreements rather than adjusting readings to match unlike metrics.
 - [ ] Verify first and second samples, a new process, process exit, pause during capture, rapid resume, sleep/wake and quit while waiting. Use small deterministic tests for PID reuse, missing-last sorting in both directions, ties, query matching and late results; simulate failures without requiring privileged processes.
 
@@ -87,6 +75,8 @@ Use the M1 Max on macOS 15.7.7 as the first baseline. Record the chip, OS, displ
 | Unchanged window | No continuous redraw | Compare visible, paused and occluded traces with no caret animation. Check energy use, not just frame rate. |
 
 ## Results
+
+**Live prototype.** Release: 18,047,312 bytes, arm64, deployment target 15.0. Rune text-full, text-edit and virtual-list for text rendering, search and the process table. sysinfo 0.35.2 for system CPU/RAM; macOS proc_pidinfo for process readings to avoid collecting arguments and environment. Formatting, seven tests, Clippy and locked release build passed. WindowServer reported one on-screen window; no live capture shared. Manual interaction, accuracy, accessibility, redraw and energy checks remain open.
 
 **0A · 1a31448 · static label · [history](benchmarks.jsonl).** M1 Max, macOS 15.7.7, 50 Hz, low power off, Rust 1.99.1, stripped release. Rune defaults off; `text-system` enables native text instead of the lean no-op glyph path. No CPU boot renderer or runtime WGSL compiler in the resolved features.
 
