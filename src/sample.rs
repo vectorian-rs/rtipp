@@ -8,10 +8,39 @@ pub struct Capture {
     pub used: u64,
     pub total: u64,
     pub rows: Vec<Row>,
+    pub overview: Overview,
+}
+
+#[derive(Default)]
+pub struct Overview {
+    pub cores: Vec<Option<f32>>,
+    pub free: u64,
+    pub available: u64,
+    pub storage: Option<(u64, u64)>, // Startup volume capacity and available bytes.
+    pub uptime: u64,
+    pub load: Option<[f64; 3]>,
+    pub rates: Option<(f64, f64)>, // Received and sent bytes per second.
+}
+
+fn storage() -> Option<(u64, u64)> {
+    let mut fs = std::mem::MaybeUninit::uninit();
+    // SAFETY: statfs initializes the supplied output on success.
+    let fs = unsafe {
+        if libc::statfs(c"/System/Volumes/Data".as_ptr(), fs.as_mut_ptr()) != 0 {
+            return None;
+        }
+        fs.assume_init()
+    };
+    let block = u64::from(fs.f_bsize);
+    let total = fs.f_blocks.checked_mul(block)?;
+    let available = fs.f_bavail.checked_mul(block)?;
+    (total > 0 && available <= total).then_some((total, available))
 }
 
 pub struct Row {
     pub pid: u32,
+    pub parent: u32,
+    pub uid: u32,
     pub start: Option<u64>, // Unix microseconds, also used for selection identity.
     pub name: String,
     pub status: String,
@@ -20,10 +49,49 @@ pub struct Row {
     pub runtime: Option<u64>,
 }
 
-type Identity = (u32, u64);
+pub type Identity = (u32, u64);
+
+pub type Paths = HashMap<Identity, String>;
+
+pub fn executables(ids: &[Identity]) -> Paths {
+    let mut paths = Paths::new();
+    let mut path = [0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+    for &(pid, start) in ids {
+        // SAFETY: proc_pidpath writes at most the supplied buffer size.
+        let n =
+            unsafe { libc::proc_pidpath(pid as i32, path.as_mut_ptr().cast(), path.len() as u32) };
+        if n > 0
+            && let Some(bytes) = path.get(..n as usize)
+        {
+            paths.insert((pid, start), String::from_utf8_lossy(bytes).into_owned());
+        }
+    }
+    if paths.is_empty() {
+        return paths;
+    }
+    // Verify identities after lookup, in one snapshot even for the full column.
+    let (kind, pid) = if let [id] = ids {
+        (libc::KERN_PROC_PID, id.0 as i32)
+    } else {
+        (libc::KERN_PROC_ALL, 0)
+    };
+    // SAFETY: both queries return arm64 kinfo_proc records.
+    let infos = unsafe { records::<Kinfo>(&mut [libc::CTL_KERN, libc::KERN_PROC, kind, pid]) };
+    infos
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|info| {
+            let start = (info.seconds as u64)
+                .checked_mul(1_000_000)?
+                .checked_add(info.micros as u64)?;
+            paths.remove_entry(&(info.pid as u32, start))
+        })
+        .collect()
+}
 
 pub struct Sampler {
     system: System,
+    network: Option<Counters>,
     last: Option<Instant>,
     ticks: HashMap<Identity, u64>,
     clock: u64,
@@ -33,6 +101,7 @@ impl Sampler {
     pub fn new() -> Self {
         Self {
             system: System::new(),
+            network: None,
             last: None,
             ticks: HashMap::new(),
             clock: 0,
@@ -40,7 +109,11 @@ impl Sampler {
     }
 
     pub fn capture(&mut self) -> Result<Capture, String> {
-        let pids = pids()?;
+        // SAFETY: KERN_PROC_ALL returns an array of arm64 kinfo_proc records.
+        let processes = unsafe {
+            records::<Kinfo>(&mut [libc::CTL_KERN, libc::KERN_PROC, libc::KERN_PROC_ALL, 0])
+        }
+        .ok_or("Cannot list processes")?;
         self.system
             .refresh_memory_specifics(MemoryRefreshKind::nothing().with_ram());
         let total = self.system.total_memory();
@@ -48,11 +121,35 @@ impl Sampler {
         if used == 0 || used > total {
             return Err("Cannot read system memory".into());
         }
-        let ready = self
-            .last
-            .is_some_and(|last| last.elapsed() > MINIMUM_CPU_UPDATE_INTERVAL);
         self.system.refresh_cpu_usage();
-        self.last = Some(Instant::now());
+        let network = counters();
+        let instant = Instant::now();
+        let interval = self.last.replace(instant).map(|last| instant - last);
+        let ready = interval.is_some_and(|d| d > MINIMUM_CPU_UPDATE_INTERVAL);
+        let rates = interval
+            .and_then(|d| rates(self.network.as_ref()?, network.as_ref()?, d.as_secs_f64()));
+        self.network = network;
+        let mut load = [0.0; 3];
+        // SAFETY: the buffer holds exactly the three requested load averages.
+        let loaded = unsafe { libc::getloadavg(load.as_mut_ptr(), 3) } == 3;
+        let overview = Overview {
+            cores: self
+                .system
+                .cpus()
+                .iter()
+                .map(|core| {
+                    ready
+                        .then(|| core.cpu_usage())
+                        .filter(|v| (0.0..=100.0).contains(v))
+                })
+                .collect(),
+            free: self.system.free_memory(),
+            available: self.system.available_memory(),
+            storage: storage(),
+            uptime: System::uptime(),
+            load: loaded.then_some(load),
+            rates,
+        };
         let cpu = ready
             .then(|| self.system.global_cpu_usage())
             .filter(|v| (0.0..=100.0).contains(v));
@@ -69,16 +166,24 @@ impl Sampler {
             0
         };
         self.clock = clock;
-        let mut ticks = HashMap::with_capacity(pids.len());
-        let mut rows = Vec::with_capacity(pids.len());
-        for pid in pids {
+        let mut ticks = HashMap::with_capacity(processes.len());
+        let mut rows = Vec::with_capacity(processes.len());
+        for info in &processes {
+            let pid = info.pid;
             let mut task = Task::default();
             let size = size_of::<Task>() as i32;
             // SAFETY: integer-only buffers match the SDK layouts and byte counts below.
             if unsafe { proc_pidinfo(pid, PROC_PIDTASKALLINFO, 0, &raw mut task as _, size) }
                 == size
             {
-                let mut row = Row::new(pid, &task.name, &task.comm, task.status);
+                let mut row = Row::new(
+                    pid,
+                    task.parent,
+                    task.uid,
+                    &task.name,
+                    &task.comm,
+                    task.status,
+                );
                 row.rss = Some(task.resident);
                 if let Some(start) = row.set_start(task.start, task.micros, now) {
                     let key = (row.pid, start);
@@ -90,35 +195,17 @@ impl Sampler {
                 rows.push(row);
                 continue;
             }
-            // KERN_PROC_PID exposes BSD start time even when task access is denied.
-            let mut mib = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid];
-            let mut info: Kinfo = unsafe { std::mem::zeroed() };
-            let mut len = size_of::<Kinfo>();
-            if unsafe {
-                sysctl(
-                    mib.as_mut_ptr(),
-                    4,
-                    &raw mut info,
-                    &mut len,
-                    std::ptr::null_mut(),
-                    0,
-                )
-            } == 0
-                && len == size_of::<Kinfo>()
-                && info.pid == pid
-            {
-                let mut row = Row::new(pid, &[], &info.comm, info.status as u32);
-                row.set_start(info.seconds as u64, info.micros as u64, now);
-                rows.push(row);
-                continue;
-            }
-            let mut short = Short::default();
-            let size = size_of::<Short>() as i32;
-            if unsafe { proc_pidinfo(pid, PROC_PIDT_SHORTBSDINFO, 0, &raw mut short as _, size) }
-                == size
-            {
-                rows.push(Row::new(pid, &[], &short.comm, short.status));
-            }
+            // The BSD snapshot still provides a start time when task access is denied.
+            let mut row = Row::new(
+                pid,
+                info.parent,
+                info.uid,
+                &[],
+                &info.comm,
+                info.status as u32,
+            );
+            row.set_start(info.seconds as u64, info.micros as u64, now);
+            rows.push(row);
         }
         self.ticks = ticks;
         if rows.is_empty() {
@@ -126,6 +213,7 @@ impl Sampler {
         }
         Ok(Capture {
             at,
+            overview,
             cpu,
             used,
             total,
@@ -155,7 +243,7 @@ impl Row {
         self.start
     }
 
-    fn new(pid: i32, name: &[u8], comm: &[u8], status: u32) -> Self {
+    fn new(pid: i32, parent: u32, uid: u32, name: &[u8], comm: &[u8], status: u32) -> Self {
         let bytes = if matches!(name.first(), None | Some(0)) {
             comm
         } else {
@@ -173,6 +261,8 @@ impl Row {
         };
         Self {
             pid: pid as u32,
+            parent,
+            uid,
             name: String::from_utf8_lossy(name).into_owned(),
             status: status.into(),
             start: None,
@@ -183,40 +273,81 @@ impl Row {
     }
 }
 
-fn pids() -> Result<Vec<i32>, String> {
-    // SAFETY: null requests a count; the second call is bounded by the allocated byte size.
-    let count = unsafe { proc_listallpids(std::ptr::null_mut(), 0) };
-    if count <= 0 {
-        return Err("Cannot count processes".into());
+// SAFETY: the MIB must return an array of plain integer records of type T.
+unsafe fn records<T>(mib: &mut [i32]) -> Option<Vec<T>> {
+    let mut bytes = 0;
+    let mut read = |out, len| unsafe {
+        libc::sysctl(
+            mib.as_mut_ptr(),
+            mib.len() as u32,
+            out,
+            len,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if read(std::ptr::null_mut(), &mut bytes) != 0 {
+        return None;
     }
-    let mut ids = vec![0; count as usize + 64];
-    let bytes = size_of_val(ids.as_slice()) as i32;
-    let n = unsafe { proc_listallpids(ids.as_mut_ptr(), bytes) };
-    if n <= 0 || n as usize >= ids.len() {
-        return Err("Cannot list processes".into());
+    // Leave room for new processes or interfaces between the two calls.
+    let mut buffer = Vec::<T>::with_capacity(bytes / size_of::<T>() + 64);
+    let capacity = buffer.capacity() * size_of::<T>();
+    bytes = capacity;
+    if read(buffer.as_mut_ptr().cast(), &mut bytes) != 0
+        || bytes > capacity
+        || !bytes.is_multiple_of(size_of::<T>())
+    {
+        return None;
     }
-    ids.truncate(n as usize);
-    Ok(ids)
+    unsafe { buffer.set_len(bytes / size_of::<T>()) };
+    Some(buffer)
 }
 
-const CTL_KERN: i32 = 1;
-const KERN_PROC: i32 = 14;
-const KERN_PROC_PID: i32 = 1;
+type Counters = HashMap<[i8; libc::IFNAMSIZ], (u64, u64)>;
+
+fn counters() -> Option<Counters> {
+    let mut mib = [
+        libc::CTL_NET,
+        libc::PF_LINK,
+        libc::NETLINK_GENERIC,
+        libc::IFMIB_IFALLDATA,
+        0,
+        libc::IFDATA_GENERAL,
+    ];
+    // SAFETY: IFMIB_IFALLDATA with IFDATA_GENERAL returns ifmibdata records.
+    let interfaces = unsafe { records::<libc::ifmibdata>(&mut mib) }?;
+    Some(
+        interfaces
+            .iter()
+            .filter(|i| i.ifmd_name.starts_with(&[b'e' as i8, b'n' as i8]))
+            .map(|i| {
+                (
+                    i.ifmd_name,
+                    (i.ifmd_data.ifi_ibytes, i.ifmd_data.ifi_obytes),
+                )
+            })
+            .collect(),
+    )
+}
+
+fn rates(old: &Counters, new: &Counters, seconds: f64) -> Option<(f64, f64)> {
+    if new.is_empty() || new.len() != old.len() || seconds <= 0.0 {
+        return None;
+    }
+    let (mut rx, mut tx) = (0.0, 0.0);
+    for (name, &(received, sent)) in new {
+        let &(prev_rx, prev_tx) = old.get(name)?;
+        rx += received.checked_sub(prev_rx)? as f64;
+        tx += sent.checked_sub(prev_tx)? as f64;
+    }
+    Some((rx / seconds, tx / seconds))
+}
+
 const PROC_PIDTASKALLINFO: i32 = 2;
-const PROC_PIDT_SHORTBSDINFO: i32 = 13;
 
 // sysinfo's macOS process refresh reads KERN_PROCARGS2 even with cmd and environ disabled.
 unsafe extern "C" {
     fn mach_absolute_time() -> u64;
-    fn sysctl(
-        mib: *mut i32,
-        count: u32,
-        old: *mut Kinfo,
-        len: *mut usize,
-        new: *mut std::ffi::c_void,
-        size: usize,
-    ) -> i32;
-    fn proc_listallpids(buffer: *mut i32, size: i32) -> i32;
     fn proc_pidinfo(
         pid: i32,
         flavor: i32,
@@ -231,7 +362,11 @@ unsafe extern "C" {
 struct Task {
     flags: u32,
     status: u32,
-    ids: [u32; 10],
+    exit_status: u32,
+    pid: u32,
+    parent: u32,
+    uid: u32,
+    ids: [u32; 6],
     comm: [u8; 16],
     name: [u8; 32],
     misc: [u32; 5],
@@ -246,16 +381,7 @@ struct Task {
     counters: [i32; 12],
 }
 
-#[repr(C)]
-#[derive(Default)]
-struct Short {
-    ids: [u32; 3],
-    status: u32,
-    comm: [u8; 16],
-    misc: [u32; 8],
-}
-
-// arm64 sys/sysctl.h kinfo_proc: only these extern_proc fields are needed.
+// arm64 sys/sysctl.h kinfo_proc: only the required extern_proc and eproc fields.
 #[repr(C)]
 struct Kinfo {
     seconds: i64,
@@ -265,13 +391,19 @@ struct Kinfo {
     pid: i32,
     unused: [u8; 199],
     comm: [u8; 17],
-    tail: [u8; 388],
+    to_uid: [u8; 160],
+    uid: u32,
+    to_parent: [u8; 136],
+    parent: u32,
+    tail: [u8; 84],
 }
 
 const _: () = {
     use std::mem::offset_of;
+    assert!(offset_of!(Task, uid) == 20 && offset_of!(Kinfo, uid) == 420);
+    assert!(offset_of!(Task, parent) == 16 && offset_of!(Kinfo, parent) == 560);
     assert!(size_of::<Task>() == 232 && offset_of!(Task, resident) == 144);
-    assert!(size_of::<Short>() == 64 && offset_of!(Short, comm) == 16);
+    assert!(size_of::<libc::ifmibdata>() == 180);
     assert!(size_of::<Kinfo>() == 648 && offset_of!(Kinfo, status) == 36);
     assert!(offset_of!(Kinfo, pid) == 40 && offset_of!(Kinfo, comm) == 243);
 };
@@ -293,8 +425,21 @@ mod tests {
     }
 
     #[test]
+    fn network_deltas_require_matching_counters() {
+        let a = [1; libc::IFNAMSIZ];
+        let b = [2; libc::IFNAMSIZ];
+        let old = Counters::from([(a, (100, 25)), (b, (1, 0))]);
+        let new = Counters::from([(a, (110, 30)), (b, (3, 5))]);
+        assert_eq!(rates(&old, &new, 2.0), Some((6.0, 5.0)));
+        assert_eq!(rates(&new, &new, 1.0), Some((0.0, 0.0)));
+        assert_eq!(rates(&new, &old, 1.0), None);
+        assert_eq!(rates(&Counters::new(), &new, 1.0), None);
+        assert_eq!(rates(&old, &new, 0.0), None);
+    }
+
+    #[test]
     fn restricted_process() {
-        let row = Row::new(42, &[], b"example\0", 4);
+        let row = Row::new(42, 1, 501, &[], b"example\0", 4);
         assert_eq!(row.name, "example");
         assert_eq!(row.status, "Stopped");
         assert!(row.start.is_none() && row.runtime.is_none());
@@ -303,7 +448,7 @@ mod tests {
 
     #[test]
     fn bsd_only() {
-        let mut row = Row::new(42, &[], b"example", 2);
+        let mut row = Row::new(42, 1, 501, &[], b"example", 2);
         assert_eq!(row.status, "Runnable");
         assert_eq!(row.set_start(0, 0, 1), None);
         assert_eq!(row.set_start(1, 999_999, 2_000_000), Some(1_999_999));
@@ -323,12 +468,32 @@ mod tests {
         let first = sampler.capture().unwrap();
         assert!(first.cpu.is_none() && first.rows.iter().all(|r| r.cpu.is_none()));
         assert!(first.used > 0 && first.used <= first.total);
+        assert!(first.overview.cores.iter().all(Option::is_none));
+        assert!(first.overview.rates.is_none());
         let row = own(&first);
         assert!(row.start.is_some() && row.runtime.is_some() && row.rss.is_some_and(|v| v > 0));
         assert!(!row.name.is_empty() && !row.status.is_empty());
+        assert_eq!(row.uid, unsafe { libc::geteuid() });
+        assert_eq!(row.parent, unsafe { libc::getppid() } as u32);
+        let start = row.start.unwrap();
+        assert!(
+            executables(&[(row.pid, start)])
+                .get(&(row.pid, start))
+                .is_some_and(|p| std::path::Path::new(&p).is_absolute())
+        );
+        assert_eq!(
+            executables(&[(row.pid, start), (row.pid, start + 1)]).len(),
+            1
+        );
         std::thread::sleep(MINIMUM_CPU_UPDATE_INTERVAL * 2);
         let next = sampler.capture().unwrap();
         assert!(next.at >= first.at && next.cpu.is_some());
+        assert!(next.overview.cores.iter().any(Option::is_some));
+        assert!(
+            next.overview
+                .rates
+                .is_none_or(|(rx, tx)| rx.is_finite() && tx.is_finite())
+        );
         let row = own(&next);
         assert!(row.cpu.is_some_and(|v| v >= 0.0 && v.is_finite()));
         let resumed = Sampler::new().capture().unwrap();

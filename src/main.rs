@@ -2,20 +2,44 @@ mod sample;
 mod view;
 
 use rune::{AppSpec, TextEdit};
-use sample::{Capture, Row, Sampler};
+use sample::{Capture, Identity, Paths, Row, Sampler};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 use view::Column;
 
 type Reading = (u64, Result<Capture, String>);
 
+enum Command {
+    OpenMonitor,
+    Run(Option<u64>),
+    Inspect {
+        version: u64,
+        all: bool,
+        ids: Vec<Identity>,
+    },
+}
+
+#[derive(Default)]
+struct Latest {
+    monitor_error: Option<bool>,
+    reading: Option<Reading>,
+    paths: Option<(u64, Paths)>,
+    paths_from_capture: bool,
+}
+
 struct State {
     capture: Option<Capture>,
     error: Option<String>,
     paused: bool,
     generation: u64,
-    control: Option<mpsc::Sender<Option<u64>>>,
-    latest: Arc<Mutex<Option<Reading>>>,
+    control: Option<mpsc::Sender<Command>>,
+    latest: Arc<Mutex<Latest>>,
+    paths: Paths,
+    inspection: u64,
+    show_path: bool,
+    show_parent: bool,
+    pins: std::collections::HashSet<Identity>,
+    monitor_error: bool,
     font_size: u8,
     query: TextEdit,
     column: Column,
@@ -32,6 +56,12 @@ impl State {
             paused: false,
             generation: 0,
             control: None,
+            paths: Paths::new(),
+            inspection: 0,
+            show_path: false,
+            show_parent: false,
+            pins: Default::default(),
+            monitor_error: false,
             latest: Arc::default(),
             font_size: view::DEFAULT_SIZE,
             query: TextEdit::new(""),
@@ -46,8 +76,67 @@ impl State {
         self.paused = !self.paused;
         self.generation += 1;
         if let Some(tx) = &self.control {
-            let _ = tx.send((!self.paused).then_some(self.generation));
+            let _ = tx.send(Command::Run((!self.paused).then_some(self.generation)));
         }
+    }
+
+    fn select(&mut self, id: Option<(u32, Option<u64>)>) {
+        if self.selected == id {
+            return;
+        }
+        self.selected = id;
+        if !self.show_path {
+            self.inspect();
+        }
+    }
+
+    fn inspect(&mut self) {
+        self.inspection += 1;
+        self.paths.clear();
+        if let Some(tx) = &self.control {
+            let ids = if self.show_path {
+                self.capture.as_ref().map(identities).unwrap_or_default()
+            } else {
+                self.selected
+                    .and_then(|(pid, start)| start.map(|start| (pid, start)))
+                    .into_iter()
+                    .collect()
+            };
+            let _ = tx.send(Command::Inspect {
+                version: self.inspection,
+                all: self.show_path,
+                ids,
+            });
+        }
+    }
+
+    fn poll(&mut self) -> bool {
+        let Latest {
+            reading,
+            paths,
+            paths_from_capture,
+            monitor_error,
+        } = std::mem::take(&mut *self.latest.lock().unwrap());
+        if let Some(error) = monitor_error {
+            self.monitor_error = error;
+        }
+        let current = reading
+            .as_ref()
+            .is_some_and(|(generation, _)| !self.paused && self.generation == *generation);
+        let updated = if let Some((version, paths)) = paths
+            && version == self.inspection
+            && (!paths_from_capture || current)
+        {
+            self.paths = paths;
+            true
+        } else {
+            false
+        };
+        let changed = reading.is_some_and(|r| self.apply(r));
+        if updated && !changed && self.column == Column::Path {
+            self.reorder();
+        }
+        changed || updated || monitor_error.is_some()
     }
 
     fn apply(&mut self, (generation, result): Reading) -> bool {
@@ -57,9 +146,15 @@ impl State {
         match result {
             Ok(capture) => {
                 if matches!(self.selected, Some((_, None))) {
-                    self.selected = None;
+                    self.select(None);
                 }
                 self.error = None;
+                self.pins.retain(|&(pid, start)| {
+                    capture
+                        .rows
+                        .iter()
+                        .any(|r| r.pid == pid && r.start == Some(start))
+                });
                 self.capture = Some(capture);
                 self.reorder();
             }
@@ -69,6 +164,13 @@ impl State {
     }
 }
 
+fn identities(c: &Capture) -> Vec<Identity> {
+    c.rows
+        .iter()
+        .filter_map(|r| Some((r.pid, r.start?)))
+        .collect()
+}
+
 fn setup(s: &mut State, wake: rune::Waker) {
     let (tx, rx) = mpsc::channel();
     s.control = Some(tx);
@@ -76,43 +178,84 @@ fn setup(s: &mut State, wake: rune::Waker) {
     std::thread::spawn(move || {
         let mut generation = 0;
         let mut sampler = Sampler::new();
-        let mut next = Instant::now();
+        let mut next = Some(Instant::now());
+        let mut inspection = 0;
+        let mut all_paths = false;
+        let mut ids = Vec::new();
         let interval = Duration::from_secs(3);
         loop {
-            match rx.recv_timeout(next.saturating_duration_since(Instant::now())) {
+            let command = match next {
+                Some(at) => rx.recv_timeout(at.saturating_duration_since(Instant::now())),
+                None => rx.recv().map_err(|_| mpsc::RecvTimeoutError::Disconnected),
+            };
+            let reading = match command {
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
-                Ok(command) => {
-                    let Some(id) = command.or_else(|| rx.recv().ok().flatten()) else {
-                        break;
-                    };
-                    generation = id;
-                    sampler = Sampler::new();
-                    next = Instant::now();
+                Ok(Command::OpenMonitor) => {
+                    let result = std::process::Command::new("/usr/bin/open")
+                        .arg("/System/Applications/Utilities/Activity Monitor.app")
+                        .status();
+                    latest.lock().unwrap().monitor_error = Some(!result.is_ok_and(|s| s.success()));
+                    wake();
+                    continue;
+                }
+                Ok(Command::Run(id)) => {
+                    next = id.map(|id| {
+                        generation = id;
+                        sampler = Sampler::new();
+                        Instant::now()
+                    });
+                    continue;
+                }
+                Ok(Command::Inspect {
+                    version,
+                    all,
+                    ids: requested,
+                }) => {
+                    inspection = version;
+                    all_paths = all;
+                    ids = requested;
+                    if ids.is_empty() {
+                        continue;
+                    }
+                    None
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => {
                     let result = sampler.capture();
-                    *latest.lock().unwrap() = Some((generation, result));
-                    wake();
-                    next += interval;
-                    if next <= Instant::now() {
-                        next = Instant::now() + interval;
-                    }
+                    let at = next.unwrap() + interval;
+                    next = Some(if at <= Instant::now() {
+                        Instant::now() + interval
+                    } else {
+                        at
+                    });
+                    Some((generation, result))
                 }
+            };
+            if all_paths && let Some((_, Ok(c))) = &reading {
+                ids = identities(c);
             }
+            let paths = (!ids.is_empty() && !matches!(reading, Some((_, Err(_)))))
+                .then(|| (inspection, sample::executables(&ids)));
+            let mut slot = latest.lock().unwrap();
+            slot.paths_from_capture = reading.is_some();
+            if reading.is_some() {
+                slot.reading = reading;
+            }
+            slot.paths = paths;
+            drop(slot);
+            wake();
         }
     });
 }
 
 fn main() {
-    rune::run(AppSpec {
+    rune::App::new(AppSpec {
         setup: Some(setup),
-        poll: Some(|s, _, _| {
-            let reading = s.latest.lock().unwrap().take();
-            reading.is_some_and(|r| s.apply(r))
-        }),
+        poll: Some(|s, _, _| s.poll()),
         families: (".SF NS", "ui-monospace"),
         on_key: Some(view::shortcut),
         min_size: Some((720.0, 360.0)),
-        ..AppSpec::new("topppp", (940.0, 660.0), State::new, view::window)
-    });
+        ..AppSpec::new("topppp", (1160.0, 740.0), State::new, view::window)
+    })
+    .titlebar(rune::Titlebar::new(view::TITLE_HEIGHT))
+    .run();
 }

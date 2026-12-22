@@ -4,6 +4,9 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+[dependencies]
+libc = "0.2"
+
 [dependencies.rune]
 git = "https://github.com/anomalyco/rune"
 rev = "fdd556d06cf154b9c5667f1b04d272b6dcada424"

@@ -14,24 +14,29 @@
 One resizable window, one high-contrast palette, compact rows and aligned numeric columns. Example with invented values:
 
 ```text
-CPU  23%       Memory  9.2 / 32 GiB      Updated 14:02:06    [Pause]
-[ Search name or PID                                         ⌘F ]
+topppp                                            Live · 3s  [Pause]
+CPU usage 23%    Memory 29%    Storage 70%    System    Network I/O
+[ Search name or PID     ⌘F ]     2 processes   Updated 14:02:06 UTC
 Name                 PID   Status         CPU ↓    Memory    Runtime
 example-worker       314   Running        152%    218 MiB   00:04:13
 example-editor        42   Sleeping         2%     86 MiB   01:12:07
 ```
 
+- Keep the native window controls clear of the draggable title and pause button. Show per-core CPU, RAM, startup volume space, uptime, 1/5/15-minute load and Wi-Fi/Ethernet rates. Read local counters only; no network requests. At reduced space, condense to CPU and memory, then prioritize the process table.
 - Summary and table share one capture. Search and sort affect only the table. Show system CPU as a percentage of the whole machine, memory as used/total. For processes, 100% CPU means one logical core; do not cap at 100%. Show resident memory in binary units and elapsed runtime without wrapping at 24 hours. Explain CPU units in accessible labels or help text.
 - Show a loading state until the first capture. Display available rows immediately; show `—` for unavailable data, including CPU before a valid interval for each process. Real zero stays zero. Never present an unreadable value as measured.
 - ⌘F focuses search. Trim the query. Match a case-insensitive literal name substring **or** an exact numeric PID, never a partial PID. No regex. Escape clears search and returns focus to the table. Empty search restores all rows. Show “No matches” only for a successful filtered result with no matches.
 - Default sort: CPU descending. Activate a header to sort that column, again to reverse. First sort text ascending and numbers descending. Compare raw values, not display strings. Missing values always last, ties by PID ascending. Preserve query and sort on refresh.
+- Start at the top, including when CPU readings first become available. Once the user scrolls down, preserve the reading position. Separate fields with vertical rules. Offer independently sortable Parent PID and Full path columns, both off by default. Allow horizontal scrolling at narrow widths.
 - Select with a click or arrow keys. Track the pair (PID, start time), not row index. Clear selection if the row exits, is filtered out or changes identity. If start time is unavailable, do not carry selection across captures. Do not steal focus or reset scroll on refresh.
+- Selection reveals a wrapping, selectable process name and executable path, PID, parent PID, effective user ID, status, CPU, RSS and runtime below the table. Read executable paths on the worker only for the selection unless Full path is enabled. Verify start times after lookup and mark inaccessible paths unavailable. Escape with an empty query closes details from the table.
+- Pin selected processes to the top for this session by (PID, start time). Keep the active sort within each group. Filtering hides nonmatches without unpinning; exit or a changed identity removes the pin. Offer a shortcut to open Activity Monitor, without sending it any process data or controlling processes.
 - Tab reaches all controls. Support keyboard activation, visible focus, VoiceOver names, roles, sort direction and selection. Check Retina scaling, narrow windows and long names. Never rely on color alone.
 
 ## Sampling and lifecycle
 
 - Capture at launch, then every 3 seconds on a monotonic clock. Reuse one sampler, request only needed fields, skip missed ticks and never overlap reads. Keep only the latest data, not a queue of frames.
-- Pause stops sampling and freezes the last capture; search and sort still work. Reject an in-flight result from before pause even if resume happened before delivery. Resume immediately with a fresh baseline; do not average CPU over the pause.
+- Pause stops periodic sampling and freezes the last capture; explicit selection or enabling Full path may still resolve verified executable paths; search and sort still work. Reject an in-flight result from before pause even if resume happened before delivery. Resume immediately with a fresh baseline; do not average CPU over the pause.
 - On a reported capture failure, retain the last successful data and timestamp, mark it stale and retry on the next tick. Without prior data, show an error instead of an empty table. Clear the warning on recovery. One inaccessible process must not break the rest.
 - Close or ⌘Q quits and stops the worker. No tray or background mode. Do not collect command lines or environment variables. No analytics, settings migration, process actions or live data in logs, test assets or shared screenshots.
 
