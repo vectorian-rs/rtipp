@@ -1,4 +1,4 @@
-# topppp — agent guide
+# rtipp — agent guide
 
 Build a small, read-only process monitor for M-series Macs. Users should be able to spot CPU or memory hogs, find a process and follow it across refreshes without the monitor itself becoming a burden.
 

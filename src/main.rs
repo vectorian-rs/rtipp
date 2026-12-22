@@ -254,7 +254,7 @@ fn main() {
         families: (".SF NS", "ui-monospace"),
         on_key: Some(view::shortcut),
         min_size: Some((720.0, 360.0)),
-        ..AppSpec::new("topppp", (1160.0, 740.0), State::new, view::window)
+        ..AppSpec::new("rtipp", (1160.0, 740.0), State::new, view::window)
     })
     .titlebar(rune::Titlebar::new(view::TITLE_HEIGHT))
     .run();

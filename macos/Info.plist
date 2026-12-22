@@ -2,11 +2,11 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleName</key><string>topppp</string>
-    <key>CFBundleDisplayName</key><string>topppp</string>
-    <key>CFBundleExecutable</key><string>topppp</string>
-    <key>CFBundleIdentifier</key><string>com.vectorian.topppp</string>
-    <key>CFBundleIconFile</key><string>topppp.icns</string>
+    <key>CFBundleName</key><string>rtipp</string>
+    <key>CFBundleDisplayName</key><string>rtipp</string>
+    <key>CFBundleExecutable</key><string>rtipp</string>
+    <key>CFBundleIdentifier</key><string>com.vectorian.rtipp</string>
+    <key>CFBundleIconFile</key><string>rtipp.icns</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>0.1.0</string>
     <key>CFBundleVersion</key><string>1</string>

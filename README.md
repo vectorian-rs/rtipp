@@ -1,4 +1,4 @@
-# topppp
+# rtipp
 
 A read-only process monitor for M-series Macs. Find out which processes are using CPU or memory, then pin one to follow it as the table refreshes every three seconds. The app runs locally and uses Rust, Rune and Metal.
 
@@ -12,7 +12,7 @@ Install Apple’s Command Line Tools, native arm64 Rust with `rustfmt` and `clip
 mise run app
 ```
 
-If prompted, review [mise.toml](mise.toml) and run `mise trust` before retrying. The task checks formatting, runs tests and Clippy, builds the release, then signs, verifies and opens `target/topppp.app`. Use `mise run check` to do everything except launch the app.
+If prompted, review [mise.toml](mise.toml) and run `mise trust` before retrying. The task checks formatting, runs tests and Clippy, builds the release, then signs, verifies and opens `target/rtipp.app`. Use `mise run check` to do everything except launch the app.
 
 ## Follow a process
 
@@ -24,4 +24,3 @@ If prompted, review [mise.toml](mise.toml) and run `mise trust` before retrying.
 Process CPU uses one logical core as 100%, so a busy process can exceed 100%. The system summary measures CPU across the whole machine. A dash (`—`) means a reading is unavailable, not zero. CPU needs two samples before it can be shown.
 
 See the [specification](SPEC.md) for intended behavior and the [project plan](PLAN.md) for measurements and outstanding checks.
-# rtipp

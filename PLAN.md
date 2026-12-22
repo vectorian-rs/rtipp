@@ -1,10 +1,10 @@
-# topppp — MVP plan
+# rtipp — MVP plan
 
 ## Assignments
 
 **Live prototype on main — ready for user review.** Worker 2's process readings (0232a54) and Worker 1's Midnight UI (dcd080a) are merged. No open worker tasks. PM owns the demo and follow-up. Performance targets are not prototype blockers.
 
-Run `mise run app` to [check](#checks) and launch `target/topppp.app`. Use the bundle rather than the bare binary for the Dock and ⌘Tab icon. Check the table stays at the top through the first CPU sort. Toggle Parent PID and Full path, sort by each, and check horizontal scrolling at narrow widths. Select a process, pin it, filter it out and back, and follow it across three updates. Check Unpin and the Activity Monitor shortcut. Pause, search and sort, then resume and quit. Report functional issues first; do not share live process data.
+Run `mise run app` to [check](#checks) and launch `target/rtipp.app`. Use the bundle rather than the bare binary for the Dock and ⌘Tab icon. Check the table stays at the top through the first CPU sort. Toggle Parent PID and Full path, sort by each, and check horizontal scrolling at narrow widths. Select a process, pin it, filter it out and back, and follow it across three updates. Check Unpin and the Activity Monitor shortcut. Pause, search and sort, then resume and quit. Report functional issues first; do not share live process data.
 
 ## 0A — measure Rune before building the table
 
@@ -47,7 +47,7 @@ For release inspection and benchmarking, run separately:
 ```sh
 rustc -vV
 cargo tree --locked --target aarch64-apple-darwin -e normal,features
-bin=target/aarch64-apple-darwin/release/topppp
+bin=target/aarch64-apple-darwin/release/rtipp
 file "$bin"
 xcrun vtool -show-build "$bin"
 wc -c < "$bin"

@@ -301,7 +301,7 @@ fn titlebar(s: &State, inset: f32) -> El {
         .fill(Color::srgb(SURFACE))
         .border_sides([0.0, 0.0, 1.0, 0.0], Color::srgb(BORDER))
         .child(
-            text("topppp")
+            text("rtipp")
                 .font(TextStyle::new(16.0, 650.0))
                 .color(Color::srgb(TEXT)),
         )

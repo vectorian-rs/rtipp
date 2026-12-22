@@ -1,4 +1,4 @@
-# topppp — MVP specification
+# rtipp — MVP specification
 
 **Goal:** open a window, identify what is consuming CPU or memory, find a process and follow it across refreshes. The monitor is read-only. It runs locally without elevated privileges, network access or persistent state.
 
@@ -14,7 +14,7 @@
 One resizable window, one high-contrast palette, compact rows and aligned numeric columns. Example with invented values:
 
 ```text
-topppp                                            Live · 3s  [Pause]
+rtipp                                            Live · 3s  [Pause]
 CPU usage 23%    Memory 29%    Storage 70%    System    Network I/O
 [ Search name or PID     ⌘F ]     2 processes   Updated 14:02:06 UTC
 Name                 PID   Status         CPU ↓    Memory    Runtime

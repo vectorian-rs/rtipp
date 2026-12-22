@@ -1,4 +1,4 @@
-# topppp — design decisions and rewrite research
+# rtipp — design decisions and rewrite research
 
 **Background only.** Start with [AGENTS.md](AGENTS.md). The reference inventory below is not a backlog.
 

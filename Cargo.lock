@@ -140,6 +140,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "20675572f6f24e9e76ef639bc5552774ed45f1c30e2951e1e99c59888861c539"
 
 [[package]]
+name = "rtipp"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "rune",
+ "sysinfo",
+]
+
+[[package]]
 name = "rune"
 version = "0.0.1"
 source = "git+https://github.com/anomalyco/rune?rev=fdd556d06cf154b9c5667f1b04d272b6dcada424#fdd556d06cf154b9c5667f1b04d272b6dcada424"
@@ -808,15 +817,6 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-io-kit",
  "windows",
-]
-
-[[package]]
-name = "topppp"
-version = "0.1.0"
-dependencies = [
- "libc",
- "rune",
- "sysinfo",
 ]
 
 [[package]]
