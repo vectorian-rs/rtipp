@@ -10,6 +10,11 @@ rev = "fdd556d06cf154b9c5667f1b04d272b6dcada424"
 default-features = false
 features = ["metal-backend", "uber-shaders", "accessibility", "text-system"]
 
+[dependencies.sysinfo]
+version = "=0.35.2"
+default-features = false
+features = ["system"]
+
 [profile.release]
 opt-level = "s"
 lto = true
