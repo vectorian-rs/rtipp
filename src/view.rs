@@ -1,10 +1,31 @@
 use crate::{Row, State};
+use rune::tok::Family;
 use rune::{
     Color, Cx, El, GrowthSpec, Key, KeyEvent, ScrollSpec, TextStyle, Tx, col, row, text, text_input,
 };
 use std::{cmp::Ordering, time::UNIX_EPOCH};
 
-const HEIGHT: f32 = 29.0;
+const HEIGHT: f32 = 34.0;
+pub const DEFAULT_SIZE: u8 = 15;
+
+const WINDOW: u32 = 0x171822;
+const SURFACE: u32 = 0x1e202c;
+const ALTERNATE: u32 = 0x222431;
+const ELEVATED: u32 = 0x292c3b;
+const HEADER: u32 = 0x252836;
+const BORDER: u32 = 0x383c50;
+const OUTLINE: u32 = 0x79849e;
+const TEXT: u32 = 0xe2e6f3;
+const SECONDARY: u32 = 0xb8bfd6;
+const MUTED: u32 = 0xacb6cf;
+const ACCENT: u32 = 0x89b4fa;
+const SELECTED: u32 = 0x303f5c;
+const HOVER: u32 = 0x292f42;
+const RAM: u32 = 0xb4befe;
+const RUNNING: u32 = 0xa6e3a1;
+const WARNING: u32 = 0xf9e2af;
+const HIGH: u32 = 0xfab387;
+const CRITICAL: u32 = 0xf38ba8;
 const TABLE: &str = "processes";
 const SEARCH: &str = "search";
 
@@ -19,13 +40,14 @@ pub enum Column {
 }
 use Column::*;
 
-const COLUMNS: [(Column, &str, f32); 6] = [
-    (Name, "Process", 0.0),
-    (Pid, "PID", 70.0),
-    (Status, "Status", 99.0),
-    (Cpu, "CPU %", 85.0),
-    (Memory, "Memory", 110.0),
-    (Runtime, "Runtime", 112.0),
+// Minimum widths and shares of the remaining space, in zoomed view points.
+const COLUMNS: [(Column, &str, f32, f32); 6] = [
+    (Name, "Process", 74.0, 32.0),
+    (Pid, "PID", 46.0, 10.0),
+    (Status, "Status", 82.0, 14.0),
+    (Cpu, "CPU %", 65.0, 12.0),
+    (Memory, "Memory", 88.0, 16.0),
+    (Runtime, "Runtime", 104.0, 16.0),
 ];
 
 fn compare<T: PartialOrd>(a: Option<T>, b: Option<T>, desc: bool) -> Ordering {
@@ -100,7 +122,11 @@ fn filter(s: &mut State, tx: &mut Tx) {
 }
 
 pub fn shortcut(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
+    let old_size = s.font_size;
     match event.key {
+        Key::Command('+' | '=') => s.font_size = (s.font_size + 1).min(20),
+        Key::Command('-') => s.font_size = (s.font_size - 1).max(12),
+        Key::Command('0') => s.font_size = DEFAULT_SIZE,
         Key::Command('f') => tx.focus(SEARCH, true),
         Key::Escape => {
             s.query.replace_text("");
@@ -113,6 +139,11 @@ pub fn shortcut(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
             return navigate(s, event, tx);
         }
         _ => return false,
+    }
+    if s.font_size != old_size
+        && let Some((pid, _)) = s.selected
+    {
+        tx.scroll_into_view(format!("pid-{pid}"));
     }
     true
 }
@@ -128,16 +159,8 @@ fn navigate(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
         _ => return false,
     };
     let r = s.at(i);
+    tx.scroll_into_view(format!("pid-{}", r.pid));
     s.selected = Some((r.pid, r.start));
-    tx.read_scroll_offset(TABLE, move |_: &mut State, pos, tx| {
-        if let Some(pos) = pos {
-            let top = i as f32 * HEIGHT;
-            let y = pos.offset[1].min(top).max(top + HEIGHT - pos.viewport[1]);
-            if y != pos.offset[1] {
-                tx.scroll_to_instant(TABLE, 0.0, y);
-            }
-        }
-    });
     true
 }
 
@@ -163,115 +186,160 @@ fn memory(bytes: u64) -> String {
 fn percent(cpu: Option<f32>) -> String {
     cpu.map_or_else(|| "—".into(), |v| format!("{v:.1}%"))
 }
-fn ink() -> Color {
-    Color::srgb(0xe4eaf3)
+fn system_color(value: f32, low: u32) -> u32 {
+    match value {
+        ..50.0 => low,
+        ..75.0 => WARNING,
+        ..90.0 => HIGH,
+        _ => CRITICAL,
+    }
 }
-fn muted() -> Color {
-    Color::srgb(0xa6b6cd)
+
+fn cpu_color(cpu: Option<f32>) -> u32 {
+    match cpu {
+        None | Some(0.0) => MUTED,
+        Some(..25.0) => TEXT,
+        Some(..50.0) => ACCENT,
+        Some(..100.0) => HIGH,
+        _ => CRITICAL,
+    }
 }
-fn accent() -> Color {
-    Color::srgb(0x62dfcc)
+
+fn status_color(status: &str) -> u32 {
+    match status {
+        "Running" | "Runnable" => RUNNING,
+        "Starting" => ACCENT,
+        "Stopped" => HIGH,
+        "Zombie" => CRITICAL,
+        _ => MUTED,
+    }
 }
-fn label(value: impl Into<String>, color: Color) -> El {
+
+fn label(value: impl Into<String>, color: u32) -> El {
     text(value.into())
-        .font(TextStyle::new(13.0, 500.0))
-        .color(color)
+        .font(TextStyle::new(14.0, 500.0))
+        .color(Color::srgb(color))
 }
 
 fn summary(s: &State) -> El {
     let c = s.capture.as_ref();
+    let cpu = c.and_then(|c| c.cpu);
+    let ram = c.filter(|c| c.total > 0);
     let time = c
         .and_then(|c| c.at.duration_since(UNIX_EPOCH).ok())
         .map_or_else(|| "—".into(), |d| duration(d.as_secs() % 86400));
-    let action = if s.paused { "Resume" } else { "Pause" };
-    let metric = |name: &str, value: String| {
-        col()
-            .gap(4.0)
-            .child(label(name, muted()))
-            .child(text(value).font(TextStyle::new(18.0, 600.0)).color(ink()))
+    let stale = s.error.is_some() && c.is_some();
+    let updated = if stale {
+        "Stale · UTC"
+    } else if s.paused {
+        "Paused · UTC"
+    } else {
+        "Updated · UTC"
     };
+    let metric = |name: El, value: String, min, growth, bar: Option<(f32, u32)>| {
+        let mut block = col().min_w(min).grow(growth).gap(4.0).child(name).child(
+            text(value)
+                .font(TextStyle::new(24.0, 600.0).features("'tnum' 1"))
+                .color(Color::srgb(TEXT)),
+        );
+        if let Some((v, low)) = bar {
+            block = block.child(
+                row()
+                    .w_frac(0.88)
+                    .max_w(240.0)
+                    .h(3.0)
+                    .radius(1.5)
+                    .fill(Color::srgb(BORDER))
+                    .child(
+                        row()
+                            .w_frac((v / 100.0).clamp(0.0, 1.0))
+                            .h_full()
+                            .radius(1.5)
+                            .fill(Color::srgb(system_color(v, low))),
+                    ),
+            );
+        }
+        block
+    };
+    let memory = ram.map_or_else(
+        || "—".into(),
+        |c| {
+            format!(
+                "{:.1} / {:.1}",
+                c.used as f64 / (1 << 30) as f64,
+                c.total as f64 / (1 << 30) as f64
+            )
+        },
+    );
     row()
         .w_full()
-        .center_y()
-        .justify_between()
         .px(20.0)
-        .h(78.0)
-        .child(metric("System CPU", percent(c.and_then(|c| c.cpu))))
+        .gap(8.0)
+        .h(88.0)
+        .py(12.0)
         .child(metric(
-            "Memory used / total",
-            c.map_or_else(
-                || "—".into(),
-                |c| format!("{} / {}", memory(c.used), memory(c.total)),
-            ),
+            label("System CPU", SECONDARY),
+            percent(cpu),
+            92.0,
+            3.0,
+            cpu.map(|v| (v, ACCENT)),
         ))
         .child(metric(
-            if s.error.is_some() && c.is_some() {
-                "Stale · UTC"
-            } else if s.paused {
-                "Paused · UTC"
-            } else {
-                "Updated · UTC"
-            },
+            label("Memory used / total · GiB", SECONDARY),
+            memory,
+            174.0,
+            4.0,
+            ram.map(|c| (c.used as f32 * 100.0 / c.total as f32, RAM)),
+        ))
+        .child(metric(
+            label("Processes", SECONDARY),
+            c.map_or_else(|| "—".into(), |c| c.rows.len().to_string()),
+            82.0,
+            3.0,
+            None,
+        ))
+        .child(metric(
+            label(updated, if stale { WARNING } else { SECONDARY }),
             time,
+            124.0,
+            1.0,
+            None,
         ))
-        .child(
-            row()
-                .key("pause")
-                .role("button")
-                .label(action)
-                .focusable(true)
-                .center()
-                .w(92.0)
-                .h(33.0)
-                .radius(7.0)
-                .fill(accent())
-                .hover(Color::srgb(0x99f4e3))
-                .child(label(action, Color::srgb(0x062b2e)))
-                .on_press(State::toggle),
-        )
 }
 
 fn line() -> El {
-    row().w_full().px(16.0).gap(10.0).center_y()
+    row().w_full().px(20.0).gap(8.0).center_y()
 }
-fn cell(column: Column, width: f32) -> El {
-    let base = row().h_full().center_y();
+
+fn cell(column: Column, width: f32, growth: f32) -> El {
+    let base = row().min_w(width).grow(growth).h_full().center_y();
     match column {
-        Name => base.grow(1.0).min_w(0.0),
-        Status => base.w(width),
-        _ => base.w(width).justify_end(),
+        Name | Status => base,
+        _ => base.justify_end(),
     }
 }
 
 fn headers(s: &State) -> El {
-    let mut bar = line().h(34.0).fill(Color::srgb(0x202c3e));
-    for (column, title, width) in COLUMNS {
-        let active = s.column == column;
-        let arrow = if !active {
-            ""
+    let mut bar = line()
+        .h(36.0)
+        .fill(Color::srgb(HEADER))
+        .border_sides([1.0, 0.0, 1.0, 0.0], Color::srgb(BORDER));
+    for (column, title, width, growth) in COLUMNS {
+        let (arrow, direction, color) = if s.column != column {
+            ("", "", SECONDARY)
         } else if s.descending {
-            " ↓"
+            (" ↓", ", descending", ACCENT)
         } else {
-            " ↑"
-        };
-        let direction = if !active {
-            ""
-        } else if s.descending {
-            ", descending"
-        } else {
-            ", ascending"
+            (" ↑", ", ascending", ACCENT)
         };
         bar = bar.child(
-            cell(column, width)
+            cell(column, width, growth)
                 .key(title)
                 .role("button")
                 .label(format!("Sort by {title}{direction}"))
                 .focusable(true)
-                .hover(Color::srgb(0x32415a))
-                .child(label(
-                    format!("{title}{arrow}"),
-                    if active { accent() } else { ink() },
-                ))
+                .hover(Color::srgb(HOVER))
+                .child(label(format!("{title}{arrow}"), color))
                 .on_press(move |s: &mut State, tx: &mut Tx| {
                     s.sort(column);
                     tx.scroll_to_instant(TABLE, 0.0, 0.0);
@@ -286,16 +354,17 @@ fn process(s: &State, i: usize) -> El {
     let id = (r.pid, r.start);
     let selected = s.selected == Some(id);
     let bg = if selected {
-        0x164956
+        SELECTED
     } else if i.is_multiple_of(2) {
-        0x111a28
+        SURFACE
     } else {
-        0x141f30
+        ALTERNATE
     };
     let cpu = percent(r.cpu);
     let rss = r.rss.map_or_else(|| "—".into(), memory);
     let runtime = r.runtime.map_or_else(|| "—".into(), duration);
     let mut item = line()
+        .items_baseline()
         .label(format!(
             "{}, PID {}, {}, CPU {cpu}, resident memory {rss}, runtime {runtime}",
             r.name, r.pid, r.status
@@ -304,53 +373,105 @@ fn process(s: &State, i: usize) -> El {
         .role("option")
         .a11y_selected(selected)
         .fill(Color::srgb(bg))
-        .hover(Color::srgb(if selected { 0x195767 } else { 0x233349 }))
         .on_press(move |s: &mut State, tx: &mut Tx| {
             s.selected = Some(id);
             tx.focus(TABLE, false);
         });
-    let name = if selected {
-        format!("✓  {}", r.name)
+    item = if selected {
+        item.border_sides([0.0, 0.0, 0.0, 3.0], Color::srgb(ACCENT))
     } else {
-        r.name.clone()
+        item.hover(Color::srgb(HOVER))
     };
-    let values = [name, r.pid.to_string(), r.status.clone(), cpu, rss, runtime];
-    for ((column, _, width), value) in COLUMNS.into_iter().zip(values) {
-        let color = match column {
-            Cpu if r.cpu.is_some_and(|v| v >= 50.0) => accent(),
-            Pid | Status => muted(),
-            _ => ink(),
+    let values = [
+        r.name.clone(),
+        r.pid.to_string(),
+        r.status.clone(),
+        cpu,
+        rss,
+        runtime,
+    ];
+    for ((column, _, width, growth), value) in COLUMNS.into_iter().zip(values) {
+        let mut slot = cell(column, width, growth).h(HEIGHT - 2.0);
+        let mut content = match column {
+            Name => text(value)
+                .font(TextStyle::new(15.0, 450.0))
+                .color(Color::srgb(TEXT)),
+            Status => {
+                slot = slot.gap(4.0).child(label("•", status_color(&r.status)));
+                label(value, SECONDARY)
+            }
+            _ => {
+                let color = match column {
+                    Cpu => cpu_color(r.cpu),
+                    Pid => MUTED,
+                    _ if value == "—" => MUTED,
+                    _ => TEXT,
+                };
+                text(value)
+                    .font(TextStyle::new(14.0, 400.0).family(Family::SystemMono))
+                    .color(Color::srgb(color))
+            }
         };
-        let mut content = label(value, color);
         if matches!(column, Name | Status) {
             content = content.grow(1.0).shrink().truncate();
         }
-        item = item.child(cell(column, width).child(content));
+        item = item.child(slot.child(content));
     }
     item
 }
 
 pub fn window(s: &State, cx: &mut Cx<State>) -> El {
-    cx.focus_ring(2.0, -2.0, accent());
+    cx.zoom(f32::from(s.font_size) / f32::from(DEFAULT_SIZE));
+    cx.focus_ring(2.0, -2.0, Color::srgb(ACCENT));
     cx.press_on_return();
     cx.web_focus();
-    let search = text_input(&s.query, TextStyle::new(14.0, 400.0))
+    let action = if s.paused { "Resume" } else { "Pause" };
+    let pause = row()
+        .key("pause")
+        .role("button")
+        .label(action)
+        .focusable(true)
+        .center()
+        .w(96.0)
+        .h(36.0)
+        .radius(8.0)
+        .fill(Color::srgb(ELEVATED))
+        .border(1.0, Color::srgb(OUTLINE))
+        .hover(Color::srgb(HOVER))
+        .child(label(action, ACCENT))
+        .on_press(State::toggle);
+    let search = text_input(&s.query, TextStyle::new(15.0, 400.0))
         .key(SEARCH)
         .label("Search by process name or exact PID")
-        .placeholder("Search name or PID    ⌘F", muted())
+        .placeholder("Search by name or PID", Color::srgb(MUTED))
         .single_line()
         .grow(1.0)
         .shrink()
-        .h(34.0)
+        .h(36.0)
         .px(12.0)
-        .color(ink())
-        .radius(7.0)
-        .fill(Color::srgb(0x111a28))
-        .border(1.0, Color::srgb(0x42526a))
-        .focus_border(accent())
+        .color(Color::srgb(TEXT))
+        .selection_color(Color::srgb(SELECTED))
+        .caret_color(Color::srgb(ACCENT))
+        .no_focus_ring()
         .on_edit(|s: &mut State| &mut s.query)
         .on_input_change(filter)
         .on_input_key(shortcut);
+    let hint = if s.query.text.trim().is_empty() {
+        "⌘F".into()
+    } else {
+        format!("{} found", s.order.len())
+    };
+    let search = row()
+        .grow(1.0)
+        .min_w(0.0)
+        .h(36.0)
+        .center_y()
+        .radius(8.0)
+        .fill(Color::srgb(SURFACE))
+        .border(1.0, Color::srgb(OUTLINE))
+        .focus_within_ring(2.0, -1.0, Color::srgb(ACCENT))
+        .child(search)
+        .child(label(hint, MUTED).px(12.0));
     let rows = if s.order.is_empty() {
         col().w_full().h(90.0).center().child(label(
             if s.capture.is_none() {
@@ -362,7 +483,7 @@ pub fn window(s: &State, cx: &mut Cx<State>) -> El {
             } else {
                 "No matches"
             },
-            muted(),
+            MUTED,
         ))
     } else {
         col()
@@ -390,23 +511,16 @@ pub fn window(s: &State, cx: &mut Cx<State>) -> El {
     col()
         .w_full()
         .h_full()
-        .fill(Color::srgb(0x182335))
+        .fill(Color::srgb(WINDOW))
         .child(summary(s))
         .child(
             row()
                 .w_full()
-                .px(16.0)
-                .center_y()
+                .px(20.0)
                 .h(52.0)
-                .gap(16.0)
+                .gap(12.0)
                 .child(search)
-                .child(label(
-                    match s.order.len() {
-                        1 => "1 process".into(),
-                        n => format!("{n} processes"),
-                    },
-                    muted(),
-                )),
+                .child(pause),
         )
         .child(headers(s))
         .child(table)
@@ -416,6 +530,57 @@ pub fn window(s: &State, cx: &mut Cx<State>) -> El {
 mod tests {
     use super::*;
     use crate::Capture;
+
+    #[test]
+    fn font_shortcuts_bound_and_reset_without_changing_selection() {
+        let mut s = state();
+        let id = (322, Some(123));
+        s.selected = Some(id);
+        for (key, count, size) in [('=', 1, 16), ('+', 6, 20), ('-', 10, 12), ('0', 1, 15)] {
+            let event = KeyEvent {
+                key: Key::Command(key),
+                mods: Default::default(),
+            };
+            for _ in 0..count {
+                assert!(shortcut(&mut s, &event, &mut Tx::default()));
+            }
+            assert_eq!(s.font_size, size);
+            assert_eq!(s.selected, Some(id));
+        }
+    }
+
+    #[test]
+    fn midnight_contrast() {
+        let light = |color| Color::srgb(color).luminance() + 0.05;
+        for bg in [
+            WINDOW, SURFACE, ALTERNATE, HEADER, ELEVATED, HOVER, SELECTED,
+        ] {
+            for fg in [
+                TEXT, SECONDARY, MUTED, ACCENT, HIGH, CRITICAL, WARNING, RUNNING,
+            ] {
+                assert!(light(fg) / light(bg) >= 4.5, "{fg:x} on {bg:x}");
+            }
+        }
+        for fg in [ACCENT, RAM, WARNING, HIGH, CRITICAL] {
+            assert!(light(fg) / light(BORDER) >= 3.0);
+        }
+        assert!(light(OUTLINE) / light(HOVER) >= 3.0);
+    }
+
+    #[test]
+    fn cpu_emphasis_keeps_zero_and_multicore_values() {
+        assert_eq!(percent(None), "—");
+        assert_eq!(percent(Some(0.0)), "0.0%");
+        assert_eq!(percent(Some(325.2)), "325.2%");
+        assert_eq!(
+            [0., 0.1, 25., 50., 100.].map(|v| cpu_color(Some(v))),
+            [MUTED, TEXT, ACCENT, HIGH, CRITICAL]
+        );
+        assert_eq!(
+            [0., 50., 75., 90.].map(|v| system_color(v, ACCENT)),
+            [ACCENT, WARNING, HIGH, CRITICAL]
+        );
+    }
 
     fn capture(tick: u64) -> Capture {
         let rows = [
