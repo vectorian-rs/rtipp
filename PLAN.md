@@ -2,14 +2,29 @@
 
 ## Assignments
 
-**0A blocked: the static window redraws at display rate.** PM ran the build and benchmark on main. No worker tasks open. Review [results](#results) before authorizing a focused idle-render investigation. Do not start 0B yet. [SPEC.md](SPEC.md) defines the MVP.
+**User approved moving past 0A to a live prototype.** Run 0B and Phase 1 in parallel. Target a native demo within 2–3 hours of kickoff, not a release. Stop performance investigations for now. Keep the [baseline](#results); revisit static redraw, CPU, RSS and size before release. [SPEC.md](SPEC.md) still defines the MVP.
+
+Start both worktrees from the same planning commit. No Git remote is configured: these are local reviews, not hosted PRs. Verify your branch before committing. Do not edit the other worktree or merge into main.
+
+- **Worker 1 — UI** · `feat/process-ui` in `../topppp-ui`. Own src/main.rs, src/view.rs and Rune features in Cargo.toml/Cargo.lock. Get a scrollable summary and table on screen with invented rows first. Then search, sort, selection, keyboard and pause controls. Keep the existing Metal build; add only needed features. Use a temporary local fixture matching the contract below. PM removes it at integration.
+- **Worker 2 — readings** · `feat/live-sample` in `../topppp-sample`. Own `src/sample.rs` and sysinfo in Cargo.toml/Cargo.lock. Implement the synchronous sampler and tests below. Temporarily add `mod sample;` to your local main.rs for `cargo test --locked`; remove it before handoff. No UI, scheduler or live data in output.
+- **PM — integration on main.** Review sample first, then UI. Keep both dependency changes, regenerate the combined lockfile with Cargo if necessary and inspect the diff. Replace the fixture with a single interruptible worker, wire pause/resume and shutdown, and run [checks](#checks) and the native demo. Do not merge investigation builds. Workers report commit SHA, checks, gaps and blockers at handoff; flag blockers immediately.
+
+**Shared contract** (`src/sample.rs`, public fields, std types). `Sampler::new()`, `Sampler::capture(&mut self) -> Result<Capture, String>`; recreate on resume. Bytes, seconds, CPU percent; unknown CPU is `None`. Agree changes with PM first.
+
+```rust
+struct Capture { at: SystemTime, cpu: Option<f32>, used: u64, total: u64, rows: Vec<Row> }
+struct Row { pid: u32, start: Option<u64>, name: String, status: String, cpu: Option<f32>, rss: Option<u64>, runtime: Option<u64> }
+```
+
+**Checkpoints from kickoff:** 45 min — show fixture and verify two reads independently. 90 min — hand off runnable slices, integrate live rows first. 2–3 h — demonstrate search by name/PID, memory sort, selection across three refreshes, pause/search/resume and clean quit. If behind, show the live read-only table first and list missing interactions. Defer fixture stress tests, performance comparisons and release verification, not privacy or correctness.
 
 ## 0A — measure Rune before building the table
 
 - [x] Create one root Cargo binary with only `src/main.rs` and a lockfile. The PM initialized `main` and excluded `/target/` and the local `neohtop/` reference from Git.
 - [x] Open a native window with one label. Only dependency: [Rune](https://github.com/anomalyco/rune/tree/fdd556d06cf154b9c5667f1b04d272b6dcada424) pinned to `fdd556d06cf154b9c5667f1b04d272b6dcada424`. Disable defaults; try `metal-backend`, `uber-shaders` and `accessibility`. Check the pinned `examples/launch-floor` for startup and fonts. Add only proven needs.
 - [x] Run [checks](#checks). Record stripped bytes, launch to first paint, idle RSS/CPU, resolved features and native Metal activity under [results](#results). Mark unavailable measurements explicitly. No table, simulated data or `sysinfo` yet.
-- [ ] **Stop for user review.** Report the baseline and wait for approval before 0B. If the empty window exceeds the budget, investigate before adding more UI.
+- [x] User reviewed the baseline and prioritized a working prototype over further tuning.
 
 ## 0B — prove the UI
 
@@ -18,7 +33,7 @@
 - [ ] Exercise the fixture with Rune’s development-only `--tree`, `--snap` and `--script` support. Verify focus, search, sort and scrolling across a refresh. Check VoiceOver, keyboard navigation, font coverage and Metal presentation on the real Mac. Do not ship the fixture or headless tools.
 - [ ] Measure the stripped native window using the protocol below. Compare Rune defaults with the lean build on the same fixture and release profile. The defaults build is a temporary comparison only. Inspect resolved features rather than guessing what ships.
 
-**Decision:** proceed if Metal, input, virtual scrolling and accessibility work without continuous redraw. If a requirement fails, stop and report the blocker. If a target is missed, identify the largest measured cost and decide whether to accept it before adding features. Do not silently add a second renderer or fork Rune.
+**Prototype decision:** integrate as soon as the table and sampler work. The full fixture and native checks remain MVP follow-up. No second renderer or Rune fork.
 
 ## Phase 1 — live readings
 
