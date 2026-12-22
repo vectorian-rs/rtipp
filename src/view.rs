@@ -516,11 +516,7 @@ fn summary(c: &crate::Capture, detailed: bool) -> El {
 }
 
 fn line() -> El {
-    row().w_full().px(16.0).gap(4.0).center_y()
-}
-
-fn separator() -> El {
-    row().w(1.0).h(16.0).fill(Color::srgb(OUTLINE))
+    row().w_full().px(16.0).center_y()
 }
 
 fn cell(column: Column, width: f32, growth: f32) -> El {
@@ -533,12 +529,13 @@ fn cell(column: Column, width: f32, growth: f32) -> El {
 
 fn headers(s: &State) -> El {
     let mut bar = line()
+        .gap(4.0)
         .h(36.0)
         .fill(Color::srgb(HEADER))
         .border_sides([1.0, 0.0, 1.0, 0.0], Color::srgb(BORDER));
     for (column, title, width, growth) in s.columns() {
         if column != Name {
-            bar = bar.child(separator());
+            bar = bar.child(row().w(1.0).h(14.0).fill(Color::srgb(BORDER)));
         }
         let (arrow, direction, color) = if s.column != column {
             ("", "", SECONDARY)
@@ -547,8 +544,12 @@ fn headers(s: &State) -> El {
         } else {
             (" ↑", ", ascending", ACCENT)
         };
+        let mut header = cell(column, width, growth);
+        if s.column == column {
+            header = header.border_sides([0.0, 0.0, 2.0, 0.0], Color::srgb(ACCENT));
+        }
         bar = bar.child(
-            cell(column, width, growth)
+            header
                 .key(title)
                 .role("button")
                 .label(format!("Sort by {title}{direction}"))
@@ -598,6 +599,7 @@ fn process(s: &State, i: usize) -> El {
         description.push_str(", pinned");
     }
     let mut item = line()
+        .gap(9.0)
         .label(description)
         .h(HEIGHT)
         .role("option")
@@ -614,9 +616,6 @@ fn process(s: &State, i: usize) -> El {
         item.hover(Color::srgb(HOVER))
     };
     for (column, _, width, growth) in s.columns() {
-        if column != Name {
-            item = item.child(separator());
-        }
         let value = match column {
             Name => r.name.clone(),
             Pid => r.pid.to_string(),
