@@ -16,6 +16,7 @@ struct State {
     generation: u64,
     control: Option<mpsc::Sender<Option<u64>>>,
     latest: Arc<Mutex<Option<Reading>>>,
+    font_size: u8,
     query: TextEdit,
     column: Column,
     descending: bool,
@@ -32,6 +33,7 @@ impl State {
             generation: 0,
             control: None,
             latest: Arc::default(),
+            font_size: view::DEFAULT_SIZE,
             query: TextEdit::new(""),
             column: Column::Cpu,
             descending: true,
@@ -108,6 +110,7 @@ fn main() {
             let reading = s.latest.lock().unwrap().take();
             reading.is_some_and(|r| s.apply(r))
         }),
+        families: (".SF NS", "ui-monospace"),
         on_key: Some(view::shortcut),
         min_size: Some((720.0, 360.0)),
         ..AppSpec::new("topppp", (940.0, 660.0), State::new, view::window)
