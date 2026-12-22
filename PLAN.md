@@ -4,7 +4,7 @@
 
 **Live prototype on main — ready for user review.** Worker 2's process readings (0232a54) and Worker 1's Midnight UI (dcd080a) are merged. No open worker tasks. PM owns the demo and follow-up. Performance targets are not prototype blockers.
 
-Run `target/aarch64-apple-darwin/release/topppp` after the [checks](#checks). Check the table stays at the top through the first CPU sort. Toggle Parent PID and Full path, sort by each, and check horizontal scrolling at narrow widths. Select a process, pin it, filter it out and back, and follow it across three updates. Check Unpin and the Activity Monitor shortcut. Pause, search and sort, then resume and quit. Report functional issues first; do not share live process data.
+Run `mise run app` to [check](#checks) and launch `target/topppp.app`. Use the bundle rather than the bare binary for the Dock and ⌘Tab icon. Check the table stays at the top through the first CPU sort. Toggle Parent PID and Full path, sort by each, and check horizontal scrolling at narrow widths. Select a process, pin it, filter it out and back, and follow it across three updates. Check Unpin and the Activity Monitor shortcut. Pause, search and sort, then resume and quit. Report functional issues first; do not share live process data.
 
 ## 0A — measure Rune before building the table
 
@@ -40,7 +40,7 @@ Run `target/aarch64-apple-darwin/release/topppp` after the [checks](#checks). Ch
 
 ## Checks
 
-From the root with the native arm64 Rust toolchain, run `mise run check`. On first use, review [mise.toml](mise.toml) and run `mise trust` if prompted. The task sets `MACOSX_DEPLOYMENT_TARGET=15.0` and runs formatting checks, tests, Clippy and the release build in order.
+From the root with the native arm64 Rust toolchain, run `mise run check`. On first use, review [mise.toml](mise.toml) and run `mise trust` if prompted. The task sets `MACOSX_DEPLOYMENT_TARGET=15.0` and runs formatting checks, tests, Clippy and the release build in order, then assembles and verifies the locally signed app bundle. Quit an older instance before launching a rebuilt version.
 
 For release inspection and benchmarking, run separately:
 

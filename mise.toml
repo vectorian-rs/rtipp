@@ -6,4 +6,18 @@ run = [
   "cargo test --locked",
   "cargo clippy --locked --all-targets -- -D warnings",
   "cargo build --locked --release --target aarch64-apple-darwin",
+  '''
+  app=target/topppp.app
+  mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+  cp macos/Info.plist "$app/Contents/"
+  cp macos/topppp.icns "$app/Contents/Resources/"
+  install -m 755 target/aarch64-apple-darwin/release/topppp "$app/Contents/MacOS/topppp"
+  codesign --force --sign - "$app"
+  codesign --verify --strict "$app"
+  ''',
 ]
+
+[tasks.app]
+description = "Build and launch topppp with its macOS app icon"
+depends = ["check"]
+run = "open target/topppp.app"
