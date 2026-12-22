@@ -12,7 +12,7 @@ pub struct Capture {
 
 pub struct Row {
     pub pid: u32,
-    pub start: Option<u64>,
+    pub start: Option<u64>, // Unix microseconds, also used for selection identity.
     pub name: String,
     pub status: String,
     pub cpu: Option<f32>,
@@ -20,7 +20,7 @@ pub struct Row {
     pub runtime: Option<u64>,
 }
 
-type Identity = (u32, u64, u64);
+type Identity = (u32, u64);
 
 pub struct Sampler {
     system: System,
@@ -60,7 +60,7 @@ impl Sampler {
         let now = at
             .duration_since(UNIX_EPOCH)
             .map_err(|e| e.to_string())?
-            .as_secs();
+            .as_micros() as u64;
         // Task times and mach_absolute_time are both in Mach ticks, not nanoseconds.
         let clock = unsafe { mach_absolute_time() };
         let elapsed = if ready {
@@ -74,23 +74,41 @@ impl Sampler {
         for pid in pids {
             let mut task = Task::default();
             let size = size_of::<Task>() as i32;
-            // SAFETY: the two integer-only buffers match their sys/proc_info.h flavors and sizes.
+            // SAFETY: integer-only buffers match the SDK layouts and byte counts below.
             if unsafe { proc_pidinfo(pid, PROC_PIDTASKALLINFO, 0, &raw mut task as _, size) }
                 == size
             {
                 let mut row = Row::new(pid, &task.name, &task.comm, task.status);
                 row.rss = Some(task.resident);
-                if task.status == 2 && task.running == 0 {
-                    row.status = "Sleeping".into();
-                }
-                if task.start != 0 {
-                    row.start = Some(task.start);
-                    row.runtime = now.checked_sub(task.start);
-                    let key = (pid, task.start, task.micros);
+                if let Some(start) = row.set_start(task.start, task.micros, now) {
+                    let key = (row.pid, start);
+                    // pti_total already includes live threads.
                     let current = task.user + task.system;
                     row.cpu = usage(&self.ticks, key, current, elapsed);
                     ticks.insert(key, current);
                 }
+                rows.push(row);
+                continue;
+            }
+            // KERN_PROC_PID exposes BSD start time even when task access is denied.
+            let mut mib = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid];
+            let mut info: Kinfo = unsafe { std::mem::zeroed() };
+            let mut len = size_of::<Kinfo>();
+            if unsafe {
+                sysctl(
+                    mib.as_mut_ptr(),
+                    4,
+                    &raw mut info,
+                    &mut len,
+                    std::ptr::null_mut(),
+                    0,
+                )
+            } == 0
+                && len == size_of::<Kinfo>()
+                && info.pid == pid
+            {
+                let mut row = Row::new(pid, &[], &info.comm, info.status as u32);
+                row.set_start(info.seconds as u64, info.micros as u64, now);
                 rows.push(row);
                 continue;
             }
@@ -127,7 +145,17 @@ fn usage(
 }
 
 impl Row {
-    fn new(pid: u32, name: &[u8], comm: &[u8], status: u32) -> Self {
+    fn set_start(&mut self, seconds: u64, micros: u64, now: u64) -> Option<u64> {
+        if seconds == 0 || micros >= 1_000_000 {
+            return None;
+        }
+        let start = seconds.checked_mul(1_000_000)?.checked_add(micros)?;
+        self.start = Some(start);
+        self.runtime = now.checked_sub(start).map(|us| us / 1_000_000);
+        self.start
+    }
+
+    fn new(pid: i32, name: &[u8], comm: &[u8], status: u32) -> Self {
         let bytes = if matches!(name.first(), None | Some(0)) {
             comm
         } else {
@@ -136,6 +164,7 @@ impl Row {
         let name = bytes.split(|&b| b == 0).next().unwrap();
         let status = match status {
             1 => "Starting",
+            // SRUN does not guarantee execution, nor does zero running threads prove sleep.
             2 => "Runnable",
             3 => "Sleeping",
             4 => "Stopped",
@@ -143,7 +172,7 @@ impl Row {
             _ => "—",
         };
         Self {
-            pid,
+            pid: pid as u32,
             name: String::from_utf8_lossy(name).into_owned(),
             status: status.into(),
             start: None,
@@ -154,7 +183,7 @@ impl Row {
     }
 }
 
-fn pids() -> Result<Vec<u32>, String> {
+fn pids() -> Result<Vec<i32>, String> {
     // SAFETY: null requests a count; the second call is bounded by the allocated byte size.
     let count = unsafe { proc_listallpids(std::ptr::null_mut(), 0) };
     if count <= 0 {
@@ -170,15 +199,26 @@ fn pids() -> Result<Vec<u32>, String> {
     Ok(ids)
 }
 
+const CTL_KERN: i32 = 1;
+const KERN_PROC: i32 = 14;
+const KERN_PROC_PID: i32 = 1;
 const PROC_PIDTASKALLINFO: i32 = 2;
 const PROC_PIDT_SHORTBSDINFO: i32 = 13;
 
 // sysinfo's macOS process refresh reads KERN_PROCARGS2 even with cmd and environ disabled.
 unsafe extern "C" {
     fn mach_absolute_time() -> u64;
-    fn proc_listallpids(buffer: *mut u32, size: i32) -> i32;
+    fn sysctl(
+        mib: *mut i32,
+        count: u32,
+        old: *mut Kinfo,
+        len: *mut usize,
+        new: *mut std::ffi::c_void,
+        size: usize,
+    ) -> i32;
+    fn proc_listallpids(buffer: *mut i32, size: i32) -> i32;
     fn proc_pidinfo(
-        pid: u32,
+        pid: i32,
         flavor: i32,
         arg: u64,
         buffer: *mut std::ffi::c_void,
@@ -194,7 +234,8 @@ struct Task {
     ids: [u32; 10],
     comm: [u8; 16],
     name: [u8; 32],
-    misc: [u32; 6],
+    misc: [u32; 5],
+    nice: i32,
     start: u64,
     micros: u64,
     virtual_size: u64,
@@ -202,9 +243,7 @@ struct Task {
     user: u64,
     system: u64,
     thread_times: [u64; 2],
-    counters: [i32; 10],
-    running: i32,
-    priority: i32,
+    counters: [i32; 12],
 }
 
 #[repr(C)]
@@ -216,17 +255,37 @@ struct Short {
     misc: [u32; 8],
 }
 
+// arm64 sys/sysctl.h kinfo_proc: only these extern_proc fields are needed.
+#[repr(C)]
+struct Kinfo {
+    seconds: i64,
+    micros: i32,
+    reserved: [u8; 24],
+    status: i8,
+    pid: i32,
+    unused: [u8; 199],
+    comm: [u8; 17],
+    tail: [u8; 388],
+}
+
+const _: () = {
+    use std::mem::offset_of;
+    assert!(size_of::<Task>() == 232 && offset_of!(Task, resident) == 144);
+    assert!(size_of::<Short>() == 64 && offset_of!(Short, comm) == 16);
+    assert!(size_of::<Kinfo>() == 648 && offset_of!(Kinfo, status) == 36);
+    assert!(offset_of!(Kinfo, pid) == 40 && offset_of!(Kinfo, comm) == 243);
+};
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn deltas_require_the_same_process() {
-        let key = (42, 100, 8);
+        let key = (42, 100_000_008);
         let old = HashMap::from([(key, 10)]);
-        assert_eq!(usage(&old, (43, 100, 8), 20, 5), None);
-        assert_eq!(usage(&old, (42, 101, 8), 20, 5), None);
-        assert_eq!(usage(&old, (42, 100, 9), 20, 5), None);
+        assert_eq!(usage(&old, (43, key.1), 20, 5), None);
+        assert_eq!(usage(&old, (42, key.1 + 1), 20, 5), None);
         assert_eq!(usage(&old, key, 10, 5), Some(0.0));
         assert_eq!(usage(&old, key, 20, 5), Some(200.0));
         assert_eq!(usage(&old, key, 9, 5), None);
@@ -240,6 +299,18 @@ mod tests {
         assert_eq!(row.status, "Stopped");
         assert!(row.start.is_none() && row.runtime.is_none());
         assert!(row.cpu.is_none() && row.rss.is_none());
+    }
+
+    #[test]
+    fn bsd_only() {
+        let mut row = Row::new(42, &[], b"example", 2);
+        assert_eq!(row.status, "Runnable");
+        assert_eq!(row.set_start(0, 0, 1), None);
+        assert_eq!(row.set_start(1, 999_999, 2_000_000), Some(1_999_999));
+        assert_eq!(row.runtime, Some(0));
+        assert!(row.cpu.is_none() && row.rss.is_none());
+        row.set_start(2, 1, 2_000_000);
+        assert_eq!(row.runtime, None);
     }
 
     fn own(c: &Capture) -> &Row {
