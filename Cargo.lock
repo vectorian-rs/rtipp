@@ -152,6 +152,7 @@ dependencies = [
  "rune-a11y",
  "rune-core",
  "rune-devtools",
+ "rune-edit",
  "rune-el",
  "rune-gpu",
  "rune-host",
@@ -253,6 +254,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rune-edit"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=fdd556d06cf154b9c5667f1b04d272b6dcada424#fdd556d06cf154b9c5667f1b04d272b6dcada424"
+dependencies = [
+ "js-sys",
+ "rune-core",
+ "rune-text-types",
+]
+
+[[package]]
 name = "rune-el"
 version = "0.0.1"
 source = "git+https://github.com/anomalyco/rune?rev=fdd556d06cf154b9c5667f1b04d272b6dcada424#fdd556d06cf154b9c5667f1b04d272b6dcada424"
@@ -260,6 +271,7 @@ dependencies = [
  "procwatch",
  "rune-a11y",
  "rune-core",
+ "rune-edit",
  "rune-image",
  "rune-json",
  "rune-layout",
@@ -270,6 +282,15 @@ dependencies = [
  "rune-text-types",
  "rune-transfer",
  "rune-vector",
+]
+
+[[package]]
+name = "rune-font"
+version = "0.1.0"
+source = "git+https://github.com/anomalyco/rune?rev=fdd556d06cf154b9c5667f1b04d272b6dcada424#fdd556d06cf154b9c5667f1b04d272b6dcada424"
+dependencies = [
+ "rune-alloc",
+ "rune-unicode",
 ]
 
 [[package]]
@@ -343,6 +364,11 @@ dependencies = [
 
 [[package]]
 name = "rune-json"
+version = "0.1.0"
+source = "git+https://github.com/anomalyco/rune?rev=fdd556d06cf154b9c5667f1b04d272b6dcada424#fdd556d06cf154b9c5667f1b04d272b6dcada424"
+
+[[package]]
+name = "rune-justify"
 version = "0.1.0"
 source = "git+https://github.com/anomalyco/rune?rev=fdd556d06cf154b9c5667f1b04d272b6dcada424#fdd556d06cf154b9c5667f1b04d272b6dcada424"
 
@@ -466,6 +492,7 @@ dependencies = [
  "procwatch",
  "rune-a11y",
  "rune-core",
+ "rune-edit",
  "rune-el",
  "rune-image",
  "rune-json",
@@ -502,6 +529,7 @@ dependencies = [
  "bytemuck",
  "procwatch",
  "rune-core",
+ "rune-edit",
  "rune-el",
  "rune-image",
  "rune-layout",
@@ -556,17 +584,68 @@ dependencies = [
 ]
 
 [[package]]
+name = "rune-svg"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=fdd556d06cf154b9c5667f1b04d272b6dcada424#fdd556d06cf154b9c5667f1b04d272b6dcada424"
+dependencies = [
+ "rune-core",
+]
+
+[[package]]
 name = "rune-text"
 version = "0.0.1"
 source = "git+https://github.com/anomalyco/rune?rev=fdd556d06cf154b9c5667f1b04d272b6dcada424#fdd556d06cf154b9c5667f1b04d272b6dcada424"
 dependencies = [
  "libc",
+ "procwatch",
  "rune-core",
+ "rune-font",
+ "rune-image",
+ "rune-justify",
+ "rune-motion",
+ "rune-objc",
+ "rune-paint",
+ "rune-shape",
+ "rune-svg",
+ "rune-text-fonts",
+ "rune-text-raster",
+ "rune-text-types",
+ "rune-unicode",
+ "rune-win32",
+]
+
+[[package]]
+name = "rune-text-fonts"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=fdd556d06cf154b9c5667f1b04d272b6dcada424#fdd556d06cf154b9c5667f1b04d272b6dcada424"
+dependencies = [
+ "libc",
+ "procwatch",
+ "rune-core",
+ "rune-font",
+ "rune-objc",
+ "rune-text-types",
+ "rune-unicode",
+ "rune-win32",
+]
+
+[[package]]
+name = "rune-text-raster"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=fdd556d06cf154b9c5667f1b04d272b6dcada424#fdd556d06cf154b9c5667f1b04d272b6dcada424"
+dependencies = [
+ "bytemuck",
+ "libc",
+ "procwatch",
+ "rune-core",
+ "rune-font",
  "rune-image",
  "rune-motion",
  "rune-objc",
  "rune-paint",
  "rune-shape",
+ "rune-svg",
+ "rune-text-fonts",
  "rune-text-types",
  "rune-win32",
 ]
@@ -578,6 +657,7 @@ source = "git+https://github.com/anomalyco/rune?rev=fdd556d06cf154b9c5667f1b04d2
 dependencies = [
  "rune-core",
  "rune-motion",
+ "rune-objc",
  "rune-unicode",
 ]
 

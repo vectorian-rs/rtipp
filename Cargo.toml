@@ -8,7 +8,7 @@ publish = false
 git = "https://github.com/anomalyco/rune"
 rev = "fdd556d06cf154b9c5667f1b04d272b6dcada424"
 default-features = false
-features = ["metal-backend", "uber-shaders", "accessibility", "text-system"]
+features = ["metal-backend", "uber-shaders", "accessibility", "text-full", "text-edit", "virtual-list"]
 
 [dependencies.sysinfo]
 version = "=0.35.2"
