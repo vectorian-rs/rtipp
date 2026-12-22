@@ -40,15 +40,12 @@ Run `target/aarch64-apple-darwin/release/topppp` after the [checks](#checks). Se
 
 ## Checks
 
-From the root **after the Cargo package exists**, using the native arm64 toolchain:
+From the root with the native arm64 Rust toolchain, run `mise run check`. On first use, review [mise.toml](mise.toml) and run `mise trust` if prompted. The task sets `MACOSX_DEPLOYMENT_TARGET=15.0` and runs formatting checks, tests, Clippy and the release build in order.
+
+For release inspection and benchmarking, run separately:
 
 ```sh
-export MACOSX_DEPLOYMENT_TARGET=15.0
 rustc -vV
-cargo fmt --check
-cargo test --locked
-cargo clippy --locked --all-targets -- -D warnings
-cargo build --locked --release --target aarch64-apple-darwin
 cargo tree --locked --target aarch64-apple-darwin -e normal,features
 bin=target/aarch64-apple-darwin/release/topppp
 file "$bin"
