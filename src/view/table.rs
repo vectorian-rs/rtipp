@@ -4,7 +4,7 @@ use rune::{GrowthSpec, ScrollSpec};
 
 const HEIGHT: f32 = 34.0;
 
-pub(super) fn table(s: &State, width: f32) -> El {
+pub(super) fn process_list(s: &State, width: f32) -> El {
     let rows = if s.order.is_empty() {
         col().w_full().h(90.0).center().child(label(
             if s.capture.is_none() {

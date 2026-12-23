@@ -323,16 +323,8 @@ fn toggle(column: Column, title: &'static str, enabled: bool) -> El {
         .on_press(move |s: &mut State| s.toggle_column(column))
 }
 
-pub fn window(s: &State, cx: &mut Cx<State>) -> El {
-    let zoom = f32::from(s.font_size) / f32::from(DEFAULT_SIZE);
-    cx.zoom(zoom);
-    cx.titlebar_height(TITLE_HEIGHT * zoom);
-    let (width, height) = cx.window_size();
-    let inset = cx.titlebar_inset().max(80.0 / zoom);
-    cx.focus_ring(2.0, -2.0, Color::srgb(ACCENT));
-    cx.press_on_return();
-    cx.web_focus();
-    let search = text_input(&s.query, TextStyle::new(15.0, 400.0).lh(22.0))
+fn search_field(state: &State, width: f32) -> El {
+    let search = text_input(&state.query, TextStyle::new(15.0, 400.0).lh(22.0))
         .key(SEARCH)
         .label("Search by process name or exact PID")
         .placeholder(
@@ -352,15 +344,15 @@ pub fn window(s: &State, cx: &mut Cx<State>) -> El {
         .selection_color(Color::srgb(SELECTED))
         .caret_color(Color::srgb(ACCENT))
         .no_focus_ring()
-        .on_edit(|s: &mut State| &mut s.query)
+        .on_edit(|state: &mut State| &mut state.query)
         .on_input_change(filter)
         .on_input_key(shortcut);
-    let hint = if s.query.text.trim().is_empty() {
+    let hint = if state.query.text.trim().is_empty() {
         "⌘F".into()
     } else {
-        format!("{} found", s.order.len())
+        format!("{} found", state.order.len())
     };
-    let search = row()
+    row()
         .w(320.0)
         .shrink()
         .min_w(0.0)
@@ -371,38 +363,66 @@ pub fn window(s: &State, cx: &mut Cx<State>) -> El {
         .border(1.0, Color::srgb(OUTLINE))
         .focus_within_ring(2.0, -1.0, Color::srgb(ACCENT))
         .child(search)
-        .child(label(hint, MUTED).px(12.0));
-    let mut root = col()
-        .w_full()
-        .h_full()
-        .fill(Color::srgb(WINDOW))
-        .child(titlebar(s, inset));
+        .child(label(hint, MUTED).px(12.0))
+}
+
+fn toolbar(state: &State, width: f32) -> El {
     let mut tools = row()
         .w_full()
         .px(16.0)
         .h(56.0)
         .gap(12.0)
         .center_y()
-        .child(search)
-        .child(toggle(Parent, "Parent PID", s.show_parent))
-        .child(toggle(Path, "Full path", s.show_path))
+        .child(search_field(state, width))
+        .child(toggle(Parent, "Parent PID", state.show_parent))
+        .child(toggle(Path, "Full path", state.show_path))
         .child(row().grow(1.0));
-    if let Some(c) = &s.capture {
-        let min_height = if s.selected.is_some() { 390.0 } else { 340.0 };
-        if height >= min_height {
-            root = root.child(overview::summary(c, width >= 1040.0 && height >= 510.0));
-        }
-        tools = tools.child(label(format!("{} processes", c.rows.len()), SECONDARY));
+    if let Some(capture) = &state.capture {
+        tools = tools.child(label(
+            format!("{} processes", capture.rows.len()),
+            SECONDARY,
+        ));
         if width >= 930.0 {
-            let time =
-                c.at.duration_since(UNIX_EPOCH)
-                    .map_or_else(|_| "—".into(), |d| duration(d.as_secs() % 86400));
+            let time = capture
+                .at
+                .duration_since(UNIX_EPOCH)
+                .map_or_else(|_| "—".into(), |d| duration(d.as_secs() % 86400));
             tools = tools.child(small(format!("Updated {time} UTC"), MUTED));
         }
     }
-    root = root.child(tools).child(table::table(s, width));
-    if let Some(i) = s.selection_index() {
-        root = root.child(table::details(s, s.at(i)));
+    tools
+}
+
+pub fn window(state: &State, cx: &mut Cx<State>) -> El {
+    let zoom = f32::from(state.font_size) / f32::from(DEFAULT_SIZE);
+    cx.zoom(zoom);
+    cx.titlebar_height(TITLE_HEIGHT * zoom);
+    let (width, height) = cx.window_size();
+    let inset = cx.titlebar_inset().max(80.0 / zoom);
+    cx.focus_ring(2.0, -2.0, Color::srgb(ACCENT));
+    cx.press_on_return();
+    cx.web_focus();
+    let mut root = col()
+        .w_full()
+        .h_full()
+        .fill(Color::srgb(WINDOW))
+        .child(titlebar(state, inset));
+    let min_height = if state.selected.is_some() {
+        390.0
+    } else {
+        340.0
+    };
+    if let Some(capture) = &state.capture
+        && height >= min_height
+    {
+        let detailed = width >= 1040.0 && height >= 510.0;
+        root = root.child(overview::summary(capture, detailed));
+    }
+    root = root
+        .child(toolbar(state, width))
+        .child(table::process_list(state, width));
+    if let Some(i) = state.selection_index() {
+        root = root.child(table::details(state, state.at(i)));
     }
     root
 }
