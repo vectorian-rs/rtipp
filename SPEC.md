@@ -45,9 +45,11 @@ example-editor        42   Sleeping         2%     86 MiB   01:12:07
 One binary, one window, one owner of each kind of state. These are file responsibilities, **not layers**.
 
 ```text
-src/main.rs     Rune startup, UI state, worker lifetime, apply a completed sample
-src/sample.rs   persistent sysinfo reads, only the fields displayed, timing and warm-up
-src/view.rs     summary, search, ordering, rows and their input handlers
+src/main.rs           Rune startup, UI state, worker lifetime and sample delivery
+src/sample.rs         native readings, timing and warm-up
+src/view.rs           window layout, toolbar, input, ordering and shared styles
+src/view/overview.rs  system panels, per-core meters and network rates
+src/view/table.rs     headers, virtual rows and selected-process details
 ```
 
 ```text
