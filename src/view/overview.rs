@@ -73,10 +73,59 @@ fn rate(bytes: f64) -> String {
     }
 }
 
-pub(super) fn summary(c: &crate::Capture, detailed: bool) -> El {
-    let info = &c.overview;
-    let ram = (c.total > 0).then(|| c.used as f32 * 100.0 / c.total as f32);
-    let mut cpu = panel("CPU usage", 240.0, 4.0, Some((c.cpu, ACCENT)));
+fn core_meter(index: usize, usage: Option<f32>, columns: usize) -> El {
+    let (name, width) = if columns == 2 {
+        (format!("Core {index}"), 52.0)
+    } else {
+        (index.to_string(), 18.0)
+    };
+    let mut core = row()
+        .grow(1.0)
+        .min_w(0.0)
+        .h(19.0)
+        .gap(5.0)
+        .center_y()
+        .label(format!("Core {index}: {}", percent(usage)))
+        .child(small(name, MUTED).w(width))
+        .child(meter(usage, ACCENT));
+    if columns <= 3 {
+        let value = usage.map_or_else(|| "—".into(), |value| format!("{value:.0}%"));
+        core = core.child(row().w(36.0).justify_end().child(small(value, SECONDARY)));
+    }
+    core
+}
+
+fn core_grid(cores: &[Option<f32>]) -> El {
+    let columns = cores.len().div_ceil(6).max(2);
+    let mut grid = col().w_full().gap(2.0);
+    for (i, chunk) in cores.chunks(columns).enumerate() {
+        let mut line = row().w_full().gap(12.0);
+        for (j, &usage) in chunk.iter().enumerate() {
+            line = line.child(core_meter(i * columns + j, usage, columns));
+        }
+        for _ in chunk.len()..columns {
+            line = line.child(row().min_w(0.0).grow(1.0));
+        }
+        grid = grid.child(line);
+    }
+    grid
+}
+
+fn capacity(card: El, usage: Option<f32>, color: u32, values: Option<[u64; 3]>) -> El {
+    let mut card = card.child(row().w_full().h(19.0).center_y().child(meter(usage, color)));
+    for (i, name) in ["Total", "Used", "Free"].into_iter().enumerate() {
+        card = card.child(stat(
+            name,
+            values.map_or_else(|| "—".into(), |v| memory(v[i])),
+        ));
+    }
+    card
+}
+
+pub(super) fn summary(capture: &crate::Capture, detailed: bool) -> El {
+    let info = &capture.overview;
+    let ram = (capture.total > 0).then(|| capture.used as f32 * 100.0 / capture.total as f32);
+    let cpu = panel("CPU usage", 240.0, 4.0, Some((capture.cpu, ACCENT)));
     let mut memory_panel = panel("Memory", 160.0, 1.0, Some((ram, RAM)));
     let strip = row().w_full().px(16.0).pt(10.0).gap(8.0);
     if !detailed {
@@ -87,72 +136,29 @@ pub(super) fn summary(c: &crate::Capture, detailed: bool) -> El {
                         .w_full()
                         .h(20.0)
                         .center_y()
-                        .child(meter(c.cpu, ACCENT)),
+                        .child(meter(capture.cpu, ACCENT)),
                 ),
             )
             .child(memory_panel.child(stat(
                 "Used",
                 format!(
                     "{:.1} / {:.1} GiB",
-                    c.used as f64 / (1 << 30) as f64,
-                    c.total as f64 / (1 << 30) as f64
+                    capture.used as f64 / (1 << 30) as f64,
+                    capture.total as f64 / (1 << 30) as f64
                 ),
             )));
     }
-    let columns = info.cores.len().div_ceil(6).max(2);
-    let mut grid = col().w_full().gap(2.0);
-    for (i, chunk) in info.cores.chunks(columns).enumerate() {
-        let mut line = row().w_full().gap(12.0);
-        for (j, &v) in chunk.iter().enumerate() {
-            let n = i * columns + j;
-            let mut core = row()
-                .grow(1.0)
-                .min_w(0.0)
-                .h(19.0)
-                .gap(5.0)
-                .center_y()
-                .label(format!("Core {n}: {}", percent(v)));
-            core = core.child(
-                small(
-                    if columns == 2 {
-                        format!("Core {n}")
-                    } else {
-                        n.to_string()
-                    },
-                    MUTED,
-                )
-                .w(if columns == 2 { 52.0 } else { 18.0 }),
-            );
-            core = core.child(meter(v, ACCENT));
-            if columns <= 3 {
-                core = core.child(row().w(36.0).justify_end().child(small(
-                    v.map_or_else(|| "—".into(), |v| format!("{v:.0}%")),
-                    SECONDARY,
-                )));
-            }
-            line = line.child(core);
-        }
-        for _ in chunk.len()..columns {
-            line = line.child(row().min_w(0.0).grow(1.0));
-        }
-        grid = grid.child(line);
-    }
-    cpu = cpu.child(grid);
+    let cpu = cpu.child(core_grid(&info.cores));
     let storage_pct = info
         .storage
         .map(|(total, free)| (total - free) as f32 * 100.0 / total as f32);
     let mut storage = panel("Storage", 160.0, 1.0, Some((storage_pct, ACCENT)));
-    let capacity = |card: El, pct, color, values: Option<[u64; 3]>| {
-        let mut card = card.child(row().w_full().h(19.0).center_y().child(meter(pct, color)));
-        for (i, name) in ["Total", "Used", "Free"].into_iter().enumerate() {
-            card = card.child(stat(
-                name,
-                values.map_or_else(|| "—".into(), |v| memory(v[i])),
-            ));
-        }
-        card
-    };
-    memory_panel = capacity(memory_panel, ram, RAM, Some([c.total, c.used, info.free]));
+    memory_panel = capacity(
+        memory_panel,
+        ram,
+        RAM,
+        Some([capture.total, capture.used, info.free]),
+    );
     storage = capacity(
         storage,
         storage_pct,
