@@ -1,0 +1,501 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  /><title>rtipp · Rust syntax atlas</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      font:
+        15px -apple-system,
+        system-ui,
+        sans-serif;
+      background: #141720;
+      color: #ecf0fa;
+      margin: 0 auto;
+      padding: 32px clamp(16px, 4vw, 70px);
+      max-width: 1800px;
+    }
+    header,
+    .bar,
+    nav,
+    footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    strong {
+      color: #92baff;
+    }
+    h1 {
+      font-size: 27px;
+      margin: 0;
+      letter-spacing: -0.7px;
+    }
+    body,
+    button,
+    select {
+      font-variant-numeric: tabular-nums;
+    }
+    p,
+    small,
+    footer,
+    summary {
+      color: #bfc7db;
+      line-height: 1.55;
+    }
+    small {
+      font-size: 13px;
+    }
+    nav {
+      justify-content: start;
+      gap: 5px;
+      margin: 22px 0;
+    }
+    button,
+    select {
+      color: inherit;
+      font: inherit;
+      background: #262b3a;
+      border: 1px solid #383f54;
+      border-radius: 7px;
+      padding: 7px 12px;
+      cursor: pointer;
+    }
+    button:hover,
+    select:hover {
+      background: #364059;
+    }
+    button:focus-visible,
+    select:focus-visible {
+      outline: 2px solid white;
+      z-index: 5;
+    }
+    button[aria-pressed="true"] {
+      background: #334766;
+      color: #b9d6ff;
+      border-color: #759cda;
+    }
+    button:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+    #files button {
+      font:
+        14px ui-monospace,
+        monospace;
+    }
+    .panel {
+      padding: 18px;
+      border: 1px solid #34394a;
+      background: #1a1e2b;
+      border-radius: 14px;
+    }
+    .bar {
+      font-size: 14px;
+    }
+    #legend {
+      display: flex;
+      gap: 16px;
+      flex-wrap: wrap;
+      margin: 15px 0;
+      color: #dfe3f3;
+      font-size: 13px;
+    }
+    i {
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      border-radius: 3px;
+      margin-right: 5px;
+    }
+    #graph {
+      position: relative;
+      margin: 10px 0;
+      overflow: hidden;
+    }
+    #graph button {
+      position: absolute;
+      height: 25px;
+      border: 1px solid #1a1e2b;
+      padding: 0 4px;
+      overflow: hidden;
+      font:
+        600 12px ui-monospace,
+        monospace;
+      text-align: left;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      border-radius: 5px;
+      color: #121622;
+    }
+    #graph button:hover,
+    #graph button:focus-visible {
+      filter: brightness(1.22);
+      outline-offset: -2px;
+    }
+    #inspect {
+      font:
+        14px ui-monospace,
+        monospace;
+      line-height: 1.5;
+      margin: 12px 0;
+      min-height: 21px;
+      color: #ffdd97;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    #code {
+      background: #121621;
+      font:
+        14px/1.65 ui-monospace,
+        Menlo,
+        monospace;
+      white-space: pre;
+      overflow: auto;
+      max-height: 420px;
+      padding: 14px;
+      border: 1px solid #33394c;
+      border-radius: 9px;
+      color: #dce1f0;
+    }
+    #code b {
+      color: #919cb7;
+      user-select: none;
+      display: inline-block;
+      width: 50px;
+      font-weight: 400;
+    }
+    mark {
+      color: #fff3ce;
+      background: #584633;
+    }
+    footer {
+      margin-top: 16px;
+      font-size: 13px;
+    }
+    summary {
+      cursor: pointer;
+    }
+    details {
+      max-width: 950px;
+    }
+    #why {
+      margin: 8px 0 0;
+    }
+    .bar span {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    #brief {
+      font-size: 14px;
+      color: #c7cfe5;
+    }
+    a {
+      color: #a7cdff;
+    }
+    #summary {
+      overflow-x: auto;
+      margin-top: 18px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+    }
+    th,
+    td {
+      text-align: right;
+      padding: 8px 12px;
+      border-bottom: 1px solid #34394a;
+    }
+    thead {
+      color: #bfc7db;
+    }
+    th:first-child {
+      text-align: left;
+    }
+    tbody th {
+      font-family: ui-monospace, monospace;
+      font-weight: 400;
+    }
+    tr.current {
+      background: #263650;
+      color: #b9d6ff;
+    }
+    caption {
+      text-align: left;
+      font-weight: 600;
+      margin-bottom: 8px;
+    }
+  </style>
+  <header>
+    <h1><strong>rtipp</strong> / Rust syntax atlas</h1>
+    <small id="version"></small>
+  </header>
+  <p id="why">
+    Read down for nesting, across for source order. Width is the source span, including whitespace —
+    never CPU time.
+  </p>
+  <nav id="files" aria-label="Function"></nav>
+  <section class="panel">
+    <div class="bar">
+      <span
+        ><select id="mode" aria-label="Syntax layer">
+          <option value="compact">Structure</option>
+          <option value="all">Statements + expressions</option>
+          <option value="flow">Control constructs</option></select
+        ><button id="back">← Back</button><button id="reset">Reset</button></span
+      ><strong id="place"></strong>
+    </div>
+    <div id="legend"></div>
+    <div id="brief"></div>
+    <div id="graph"></div>
+    <div id="inspect"></div>
+    <div id="code" tabindex="0" aria-label="Rust source"></div>
+    <footer>
+      <span>Hover or focus to locate source · Click to zoom · Escape to go back</span
+      ><span id="pos"></span>
+    </footer>
+  </section>
+  <section class="panel" id="summary">
+    <table>
+      <caption>
+        Function summary · full functions, independent of zoom
+      </caption>
+      <thead>
+        <tr>
+          <th>Function</th>
+          <th>Nodes</th>
+          <th>Syntax depth</th>
+          <th>Structure depth</th>
+          <th>Controls</th>
+          <th>Control depth</th>
+          <th>Closures</th>
+        </tr>
+      </thead>
+      <tbody id="stats"></tbody>
+    </table>
+    <p>
+      Nodes count statements and expressions. Depth is the longest path below the function in each
+      view. Controls count if, match, for, while and loop, not individual arms. Read across a row,
+      not as one score.
+    </p>
+  </section>
+  <details>
+    <summary>How to read this chart &amp; limits</summary>
+    <p>
+      Each function is parsed separately using rustc -Zunpretty=ast-tree, before macro expansion.
+      The overview keeps calls, bindings, assignments, closures and control constructs; it
+      suppresses method-call receivers in a chain. The detailed view keeps statement and expression
+      nodes, not types, patterns, token trees, or every compiler node. Control shows only if, match,
+      loop, while and for, not short-circuit operators, guards, let-else or possible exits. It is
+      not a complexity score or control-flow graph.
+    </p>
+    <p>
+      Each rectangle covers its compiler span in Unicode scalar positions, not rendered pixel
+      columns. Uncovered text makes gaps. Nested widths overlap: don't add them. Very narrow nodes
+      have no printed labels; zoom into the parent. The source panel shows the whole function. The
+      chart describes syntax, not the live Rune widget tree, calls executed, or performance.
+    </p>
+  </details>
+  <script>
+    const { rev, compiler, functions: data } = ATLAS_DATA;
+    const g = (id) => document.getElementById(id),
+      E = (tag) => document.createElement(tag),
+      palette = {
+        Function: "#8cb8f7",
+        Control: "#f4b578",
+        Closure: "#d2aff6",
+        Call: "#82d4c6",
+        Binding: "#bbcf8f",
+        Other: "#a9b5ce",
+      };
+    g("version").textContent =
+      rev.slice(0, 7) + " · Rust 2024 · " + compiler + " · offline snapshot";
+    for (const { name, stats } of data) {
+      const tr = E("tr"),
+        th = E("th");
+      th.scope = "row";
+      th.textContent = name + "()";
+      tr.append(th);
+      for (const value of [
+        stats.nodes,
+        stats.syntaxDepth,
+        stats.structureDepth,
+        stats.controls,
+        stats.controlDepth,
+        stats.closures,
+      ]) {
+        const td = E("td");
+        td.textContent = value;
+        tr.append(td);
+      }
+      g("stats").append(tr);
+    }
+    let f,
+      chars,
+      historyStack = [],
+      lines,
+      focus = 0;
+    for (const [k, v] of Object.entries(palette)) {
+      const b = E("span"),
+        box = E("i");
+      box.style.background = v;
+      b.append(box, k);
+      g("legend").append(b);
+    }
+    for (const item of data) {
+      const b = E("button");
+      b.textContent = item.name + "()";
+      b.onclick = () => load(item);
+      g("files").append(b);
+    }
+    function load(item) {
+      f = item;
+      Array.from(g("stats").rows).forEach((row, i) =>
+        row.classList.toggle("current", item === data[i]),
+      );
+      chars = Array.from(f.src);
+      lines = [0];
+      chars.forEach((c, i) => {
+        if (c === "\n") lines.push(i + 1);
+      });
+      Array.from(g("files").children).forEach((b, i) =>
+        b.setAttribute("aria-pressed", String(item === data[i])),
+      );
+      g("code").replaceChildren(...lines.map(() => E("div")));
+      g("code").scrollTop = 0;
+      reset();
+    }
+    const slice = (a, b) => chars.slice(a, b).join("");
+    function show(n) {
+      let first = -1,
+        last;
+      lines.forEach((a, i) => {
+        const b = (lines[i + 1] ?? chars.length + 1) - 1,
+          t = g("code").children[i],
+          num = E("b");
+        num.textContent = f.line + i;
+        t.replaceChildren(num);
+        if (n.b <= a || n.a >= b) t.append(slice(a, b));
+        else {
+          if (first < 0) first = i;
+          last = i;
+          const l = Math.max(a, n.a),
+            r = Math.min(b, n.b),
+            m = E("mark");
+          m.textContent = slice(l, r);
+          t.append(slice(a, l), m, slice(r, b));
+        }
+      });
+      const code = g("code"),
+        target = code.children[first];
+      if (target) {
+        const y = target.offsetTop - code.children[0].offsetTop;
+        if (
+          y < code.scrollTop ||
+          y + Math.min(150, (last - first + 1) * 23) > code.scrollTop + code.clientHeight
+        )
+          code.scrollTop = Math.max(0, y - 48);
+      }
+      const loc = "L" + (f.line + first) + (last === first ? "" : "–" + (f.line + last));
+      g("inspect").textContent =
+        loc + "   " + n.k + "   ·   " + slice(n.a, n.b).replace(/\s+/g, " ");
+      g("pos").textContent =
+        n.b -
+        n.a +
+        " source characters · " +
+        ((100 * (n.b - n.a)) / chars.length).toFixed(1) +
+        "% of function";
+    }
+    function draw() {
+      const root = f.nodes[focus],
+        mode = g("mode").value,
+        graph = g("graph"),
+        depth = [];
+      let max = 0,
+        count = 0;
+      graph.replaceChildren();
+      g("place").textContent = f.path + " : " + f.line + "   /   " + root.label;
+      g("back").disabled = g("reset").disabled = !historyStack.length;
+      for (let i = focus; i < f.nodes.length; i++) {
+        const n = f.nodes[i],
+          kind = n.kind;
+        if (i !== focus && depth[n.p] === undefined) continue;
+        const keep =
+          i === focus || mode === "all" || kind === "Control" || (mode === "compact" && n.compact);
+        depth[i] = i === focus ? 0 : depth[n.p] + Number(keep);
+        if (!keep) continue;
+        max = Math.max(max, depth[i]);
+        count++;
+        const el = E("button"),
+          width = (100 * (n.b - n.a)) / (root.b - root.a);
+        el.style.cssText =
+          "left:" +
+          (100 * (n.a - root.a)) / (root.b - root.a) +
+          "%;width:" +
+          width +
+          "%;top:" +
+          depth[i] * 26 +
+          "px;background:" +
+          palette[kind] +
+          ";";
+        const label =
+          (n.k === "MethodCall" && mode === "compact" && f.nodes[i + 1]?.k === "MethodCall"
+            ? "chain → "
+            : "") + n.label;
+        el.setAttribute("aria-label", n.k + " " + n.label + " " + (n.b - n.a) + " characters");
+        if ((width * graph.clientWidth) / 100 > 34) el.textContent = label;
+        else el.style.padding = "0";
+        el.onmouseenter = el.onfocus = () => show(n);
+        el.onclick = () => {
+          if (i !== focus) {
+            historyStack.push(focus);
+            focus = i;
+            draw();
+          }
+        };
+        graph.append(el);
+      }
+      graph.style.height = (max + 1) * 26 + "px";
+      g("brief").textContent =
+        count -
+        1 +
+        " nodes below " +
+        root.label +
+        "  ·  " +
+        max +
+        (max === 1 ? " level" : " levels") +
+        " deep in this view" +
+        (mode === "flow" ? "  ·  if, match, for, while, loop only" : "");
+      show(root);
+    }
+    function reset() {
+      historyStack = [];
+      focus = 0;
+      draw();
+    }
+    function back() {
+      if (historyStack.length) {
+        focus = historyStack.pop();
+        draw();
+      }
+    }
+    g("mode").onchange = g("reset").onclick = reset;
+    g("back").onclick = back;
+    window.onkeydown = (e) => {
+      if (e.key === "Escape") back();
+    };
+    window.onresize = draw;
+    load(data[0]);
+  </script>
+</html>
