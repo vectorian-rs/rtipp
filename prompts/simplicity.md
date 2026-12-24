@@ -8,7 +8,7 @@ A refactor must preserve outputs, error and unavailable states, privacy, accessi
 
 ## Find candidates, not failures
 
-Before merging, run the comparison after the final commit and paste its Markdown into the PR description. Refresh the table if the PR changes. Compare the recorded SHAs to the current PR. A successful run means measurements and tests ran, not that the change is simpler.
+On each PR update, open **Checks → Simplicity / Before and after → run summary**. Compare the recorded SHAs to the current PR before merging. A green check means measurements and tests ran, not that the change is simpler.
 
 To reproduce locally on an Apple Silicon Mac with Rust, Clippy, Bun and Git, commit your changes first. From the repository root:
 
