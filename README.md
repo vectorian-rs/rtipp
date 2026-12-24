@@ -1,6 +1,6 @@
 # rtipp
 
-A read-only process monitor for M-series Macs. Find out which processes are using CPU or memory, then pin one to follow it as the table refreshes every three seconds. The app runs locally and uses Rust, Rune and Metal.
+A read-only process monitor for M-series Macs. Find out which processes are using CPU or memory, then pin one to follow it as the table refreshes every three seconds by default. The app runs locally and uses Rust, Rune and Metal.
 
 ## Build and run
 
@@ -13,6 +13,8 @@ mise run app
 ```
 
 If prompted, review [mise.toml](mise.toml) and run `mise trust` before retrying. The task checks formatting, runs tests and Clippy, builds the release, then signs, verifies and opens `target/rtipp.app`. Use `mise run check` to do everything except launch the app.
+
+Click **3s ↻** in the title bar to cycle through **3, 5, and 10 seconds**. You can change the interval while paused without resuming. It resets to 3 seconds on launch.
 
 Choose **Midnight** (default), **Wheat**, **Graphite** or **Paper** beside Pause. **System** follows macOS, switching between Midnight and Wheat. Press **⌘T** to cycle, or click the **Theme** button in narrow windows. The choice lasts until you quit.
 

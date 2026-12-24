@@ -246,7 +246,7 @@ fn titlebar(p: &Palette, s: &State, inset: f32, width: f32) -> El {
     } else if s.capture.is_none() {
         ("Loading…", p.muted)
     } else {
-        ("Live · 3s", p.running)
+        ("Live", p.running)
     };
     let action = if s.paused { "Resume" } else { "Pause" };
     row()
@@ -268,7 +268,25 @@ fn titlebar(p: &Palette, s: &State, inset: f32, width: f32) -> El {
         .child(row().grow(1.0))
         .child(row().w(7.0).h(7.0).radius(3.5).fill(Color::srgb(color)))
         .child(label(status, p.secondary))
-        .child(theme::switcher(p, s.theme, width < 660.0))
+        .child(
+            row()
+                .key("interval")
+                .role("button")
+                .focusable(true)
+                .label(format!(
+                    "Refresh every {} seconds. Cycle interval",
+                    s.interval_secs
+                ))
+                .center()
+                .w(60.0)
+                .h(30.0)
+                .radius(7.0)
+                .fill(Color::srgb(p.elevated))
+                .hover(Color::srgb(p.hover))
+                .child(small(format!("{}s ↻", s.interval_secs), p.accent))
+                .on_press(State::cycle_interval),
+        )
+        .child(theme::switcher(p, s.theme, width < 730.0))
         .child(
             row()
                 .key("pause")
@@ -422,6 +440,25 @@ pub fn window(state: &State, cx: &mut Cx<State>) -> El {
 mod tests {
     use super::*;
     use crate::Capture;
+
+    #[test]
+    fn interval_cycles_without_resuming_or_resetting_the_sampler() {
+        let mut s = state();
+        let (tx, rx) = std::sync::mpsc::channel();
+        s.control = Some(tx);
+        assert_eq!(s.interval_secs, 3);
+        for (paused, seconds) in [(false, 5), (true, 10), (true, 3)] {
+            s.paused = paused;
+            s.cycle_interval();
+            assert_eq!(s.paused, paused);
+            assert_eq!(s.interval_secs, seconds);
+            assert!(
+                matches!(rx.try_recv(), Ok(crate::Command::Interval(d)) if d.as_secs() == seconds)
+            );
+            assert!(rx.try_recv().is_err());
+            assert_eq!(s.generation, 0);
+        }
+    }
 
     #[test]
     fn font_shortcuts_bound_and_reset_without_changing_selection() {
