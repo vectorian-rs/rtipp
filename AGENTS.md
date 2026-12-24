@@ -6,9 +6,9 @@ Build a small, read-only process monitor for M-series Macs. Users should be able
 
 ## Start here
 
-- Read [SPEC.md](SPEC.md) and [current assignments](PLAN.md#assignments). One PM coordinates two workers. If you have no role or your assignment is blocked, ask the PM. Never claim the next unchecked item yourself.
+- Read [SPEC.md](docs/SPEC.md) and [current assignments](docs/PLAN.md#assignments). One PM coordinates two workers. If you have no role or your assignment is blocked, ask the PM. Never claim the next unchecked item yourself.
 - The PM works directly on `main`. Worker 1 and Worker 2 follow the branching instructions in their individual assignments. Verify your branch before committing.
-- PM owns assignments, shared docs, verification and user review. Only the PM updates [PLAN.md](PLAN.md). Workers touch only assigned files and stop at handoff. Report changes, commands and results, missing checks and blockers to the PM. No separate status files.
+- PM owns assignments, shared docs, verification and user review. Only the PM updates [PLAN.md](docs/PLAN.md). Workers touch only assigned files and stop at handoff. Report changes, commands and results, missing checks and blockers to the PM. No separate status files.
 - Read the touched code. List affected callers, tests, fixtures, config and exports. Check what could break, leak or destroy user data. For a bug, grep every caller before editing and fix the shared cause once.
 - `neohtop/` is read-only reference material, not part of our build. Do not copy its app structure, user data or assets. Preserve attribution for reused code.
 
@@ -28,5 +28,5 @@ Build a small, read-only process monitor for M-series Macs. Users should be able
 
 ## Finish
 
-- New nontrivial logic gets a small test or assert-based check beside it. Trivial changes need none. Run the relevant [checks](PLAN.md#checks). Inspect UI changes in Rune and verify native behavior on hardware. Never infer speed or power use from headless output.
+- New nontrivial logic gets a small test or assert-based check beside it. Trivial changes need none. Run the relevant [checks](docs/PLAN.md#checks). Inspect UI changes in Rune and verify native behavior on hardware. Never infer speed or power use from headless output.
 - Update the affected documentation, not every file. End your reply with one or two lines naming what you skipped or didn't check and any material risk.

@@ -40,7 +40,7 @@ Run `mise run app` to [check](#checks) and launch `target/rtipp.app`. Use the bu
 
 ## Checks
 
-From the root with the native arm64 Rust toolchain, run `mise run check`. On first use, review [mise.toml](mise.toml) and run `mise trust` if prompted. The task sets `MACOSX_DEPLOYMENT_TARGET=15.0` and runs formatting checks, tests, Clippy and the release build in order, then assembles and verifies the locally signed app bundle. Quit an older instance before launching a rebuilt version.
+From the root with the native arm64 Rust toolchain, run `mise run check`. On first use, review [mise.toml](../mise.toml) and run `mise trust` if prompted. The task sets `MACOSX_DEPLOYMENT_TARGET=15.0` and runs formatting checks, tests, Clippy and the release build in order, then assembles and verifies the locally signed app bundle. Quit an older instance before launching a rebuilt version.
 
 For release inspection and benchmarking, run separately:
 
@@ -81,7 +81,7 @@ Use the M1 Max on macOS 15.7.7 as the first baseline. Record the chip, OS, displ
 
 **Live prototype.** Release: 18,047,312 bytes, arm64, deployment target 15.0. Rune text-full, text-edit and virtual-list for text rendering, search and the process table. sysinfo 0.35.2 for system CPU/RAM; macOS proc_pidinfo for process readings to avoid collecting arguments and environment. Formatting, seven tests, Clippy and locked release build passed. WindowServer reported one on-screen window; no live capture shared. Manual interaction, accuracy, accessibility, redraw and energy checks remain open.
 
-**0A · 1a31448 · static label · [history](benchmarks.jsonl).** M1 Max, macOS 15.7.7, 50 Hz, low power off, Rust 1.99.1, stripped release. Rune defaults off; `text-system` enables native text instead of the lean no-op glyph path. No CPU boot renderer or runtime WGSL compiler in the resolved features.
+**0A · 1a31448 · static label · [history](../benchmarks.jsonl).** M1 Max, macOS 15.7.7, 50 Hz, low power off, Rust 1.99.1, stripped release. Rune defaults off; `text-system` enables native text instead of the lean no-op glyph path. No CPU boot renderer or runtime WGSL compiler in the resolved features.
 
 - 12,468,544 bytes (passes). After 30 s warm-up, 60 s mean: 77.22 MB RSS and 8.30% of one core (both miss). No sampler or process rows.
 - Separate 5 s Instruments Metal System Trace: 149 command buffer submissions and 149 presentation callbacks for topppp during seconds 2–5 (~50/s). First presentation callback at trace +1,063 ms includes 923 ms of instrumented process creation. Not a cold launch measurement. Raw trace stays local at `target/baseline.trace`.
