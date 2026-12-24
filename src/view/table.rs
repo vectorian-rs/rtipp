@@ -4,7 +4,7 @@ use rune::{GrowthSpec, ScrollSpec};
 
 const HEIGHT: f32 = 34.0;
 
-pub(super) fn process_list(s: &State, width: f32) -> El {
+pub(super) fn process_list(p: &'static Palette, s: &State, width: f32) -> El {
     let rows = if s.order.is_empty() {
         col().w_full().h(90.0).center().child(label(
             if s.capture.is_none() {
@@ -16,7 +16,7 @@ pub(super) fn process_list(s: &State, width: f32) -> El {
             } else {
                 "No matches"
             },
-            MUTED,
+            p.muted,
         ))
     } else {
         col()
@@ -28,7 +28,7 @@ pub(super) fn process_list(s: &State, width: f32) -> El {
                 s.order.len(),
                 HEIGHT,
                 |s: &State, i| format!("pid-{}", s.at(i).pid).into(),
-                process,
+                move |s: &State, i| process(p, s, i),
             )
     };
     let table = col()
@@ -46,7 +46,7 @@ pub(super) fn process_list(s: &State, width: f32) -> El {
     let grid = col()
         .w(width.max(min_width))
         .h_full()
-        .child(headers(s))
+        .child(headers(p, s))
         .child(table);
     row()
         .key("columns")
@@ -57,23 +57,23 @@ pub(super) fn process_list(s: &State, width: f32) -> El {
         .child(grid)
 }
 
-fn cpu_color(cpu: Option<f32>) -> u32 {
+fn cpu_color(p: &Palette, cpu: Option<f32>) -> u32 {
     match cpu {
-        None | Some(0.0) => MUTED,
-        Some(..25.0) => TEXT,
-        Some(..50.0) => ACCENT,
-        Some(..100.0) => HIGH,
-        _ => CRITICAL,
+        None | Some(0.0) => p.muted,
+        Some(..25.0) => p.text,
+        Some(..50.0) => p.accent,
+        Some(..100.0) => p.high,
+        _ => p.critical,
     }
 }
 
-fn status_color(status: &str) -> u32 {
+fn status_color(p: &Palette, status: &str) -> u32 {
     match status {
-        "Running" | "Runnable" => RUNNING,
-        "Starting" => ACCENT,
-        "Stopped" => HIGH,
-        "Zombie" => CRITICAL,
-        _ => MUTED,
+        "Running" | "Runnable" => p.running,
+        "Starting" => p.accent,
+        "Stopped" => p.high,
+        "Zombie" => p.critical,
+        _ => p.muted,
     }
 }
 
@@ -89,26 +89,26 @@ fn cell(column: Column, width: f32, growth: f32) -> El {
     }
 }
 
-fn headers(s: &State) -> El {
+fn headers(p: &Palette, s: &State) -> El {
     let mut bar = line()
         .gap(4.0)
         .h(36.0)
-        .fill(Color::srgb(HEADER))
-        .border_sides([1.0, 0.0, 1.0, 0.0], Color::srgb(BORDER));
+        .fill(Color::srgb(p.header))
+        .border_sides([1.0, 0.0, 1.0, 0.0], Color::srgb(p.border));
     for (column, title, width, growth) in s.columns() {
         if column != Name {
-            bar = bar.child(row().w(1.0).h(14.0).fill(Color::srgb(BORDER)));
+            bar = bar.child(row().w(1.0).h(14.0).fill(Color::srgb(p.border)));
         }
         let (arrow, direction, color) = if s.column != column {
-            ("", "", SECONDARY)
+            ("", "", p.secondary)
         } else if s.descending {
-            (" ↓", ", descending", ACCENT)
+            (" ↓", ", descending", p.accent)
         } else {
-            (" ↑", ", ascending", ACCENT)
+            (" ↑", ", ascending", p.accent)
         };
         let mut header = cell(column, width, growth);
         if s.column == column {
-            header = header.border_sides([0.0, 0.0, 2.0, 0.0], Color::srgb(ACCENT));
+            header = header.border_sides([0.0, 0.0, 2.0, 0.0], Color::srgb(p.accent));
         }
         bar = bar.child(
             header
@@ -116,7 +116,7 @@ fn headers(s: &State) -> El {
                 .role("button")
                 .label(format!("Sort by {title}{direction}"))
                 .focusable(true)
-                .hover(Color::srgb(HOVER))
+                .hover(Color::srgb(p.hover))
                 .child(label(format!("{title}{arrow}"), color))
                 .on_press(move |s: &mut State, tx: &mut Tx| {
                     s.sort(column);
@@ -127,16 +127,16 @@ fn headers(s: &State) -> El {
     bar
 }
 
-fn process(s: &State, i: usize) -> El {
+fn process(p: &Palette, s: &State, i: usize) -> El {
     let r = s.at(i);
     let id = (r.pid, r.start);
     let selected = s.selected == Some(id);
     let bg = if selected {
-        SELECTED
+        p.selected
     } else if i.is_multiple_of(2) {
-        SURFACE
+        p.surface
     } else {
-        ALTERNATE
+        p.alternate
     };
     let cpu = percent(r.cpu);
     let rss = r.rss.map_or_else(|| "—".into(), memory);
@@ -173,9 +173,9 @@ fn process(s: &State, i: usize) -> El {
             tx.scroll_into_view(format!("pid-{}", id.0));
         });
     item = if selected {
-        item.border_sides([0.0, 0.0, 0.0, 3.0], Color::srgb(ACCENT))
+        item.border_sides([0.0, 0.0, 0.0, 3.0], Color::srgb(p.accent))
     } else {
-        item.hover(Color::srgb(HOVER))
+        item.hover(Color::srgb(p.hover))
     };
     for (column, _, width, growth) in s.columns() {
         let value = match column {
@@ -190,21 +190,21 @@ fn process(s: &State, i: usize) -> El {
         };
         let mut slot = cell(column, width, growth).h(HEIGHT - 2.0);
         let mut content = match column {
-            Path => small(value, SECONDARY),
-            Name if pinned => label(format!("★ {value}"), ACCENT),
+            Path => small(value, p.secondary),
+            Name if pinned => label(format!("★ {value}"), p.accent),
             Name => text(value)
                 .font(TextStyle::new(15.0, 450.0))
-                .color(Color::srgb(TEXT)),
+                .color(Color::srgb(p.text)),
             Status => {
-                slot = slot.gap(4.0).child(label("•", status_color(&r.status)));
-                label(value, SECONDARY)
+                slot = slot.gap(4.0).child(label("•", status_color(p, &r.status)));
+                label(value, p.secondary)
             }
             _ => {
                 let color = match column {
-                    Cpu => cpu_color(r.cpu),
-                    Pid | Parent => MUTED,
-                    _ if value == "—" => MUTED,
-                    _ => TEXT,
+                    Cpu => cpu_color(p, r.cpu),
+                    Pid | Parent => p.muted,
+                    _ if value == "—" => p.muted,
+                    _ => p.text,
                 };
                 text(value)
                     .font(TextStyle::new(14.0, 400.0).family(Family::SystemMono))
@@ -219,7 +219,7 @@ fn process(s: &State, i: usize) -> El {
     item
 }
 
-fn action(key: &'static str, title: &'static str) -> El {
+fn action(p: &Palette, key: &'static str, title: &'static str) -> El {
     row()
         .key(key)
         .role("button")
@@ -229,19 +229,19 @@ fn action(key: &'static str, title: &'static str) -> El {
         .center()
         .px(9.0)
         .radius(6.0)
-        .fill(Color::srgb(SELECTED))
-        .hover(Color::srgb(HOVER))
-        .child(small(title, ACCENT))
+        .fill(Color::srgb(p.selected))
+        .hover(Color::srgb(p.hover))
+        .child(small(title, p.accent))
 }
 
-pub(super) fn details(s: &State, r: &Row) -> El {
+pub(super) fn details(p: &Palette, s: &State, r: &Row) -> El {
     let path = s.path(r);
     let name = path
         .and_then(|p| p.rsplit('/').next())
         .filter(|file| file.starts_with(&r.name) && matches!(r.name.len(), 15 | 16 | 31 | 32))
         .unwrap_or(&r.name);
     let mut heading = row().w_full().gap(16.0).center_y().child(
-        label(name, TEXT)
+        label(name, p.text)
             .grow(1.0)
             .shrink()
             .wrap_anywhere()
@@ -251,6 +251,7 @@ pub(super) fn details(s: &State, r: &Row) -> El {
         let id = (r.pid, start);
         heading = heading.child(
             action(
+                p,
                 "pin",
                 if s.pins.contains(&id) {
                     "Unpin"
@@ -266,6 +267,7 @@ pub(super) fn details(s: &State, r: &Row) -> El {
     }
     heading = heading.child(
         action(
+            p,
             "monitor",
             if s.monitor_error {
                 "Retry Activity Monitor"
@@ -295,8 +297,8 @@ pub(super) fn details(s: &State, r: &Row) -> El {
         .focusable(true)
         .w_full()
         .max_h(108.0)
-        .fill(Color::srgb(SURFACE))
-        .border_sides([1.0, 0.0, 0.0, 0.0], Color::srgb(BORDER))
+        .fill(Color::srgb(p.surface))
+        .border_sides([1.0, 0.0, 0.0, 0.0], Color::srgb(p.border))
         .scroll(ScrollSpec::default())
         .child(
             col()
@@ -305,9 +307,9 @@ pub(super) fn details(s: &State, r: &Row) -> El {
                 .py(10.0)
                 .gap(5.0)
                 .child(heading)
-                .child(small(stats, SECONDARY).w_full().wrap_anywhere())
+                .child(small(stats, p.secondary).w_full().wrap_anywhere())
                 .child(
-                    small(path.unwrap_or("Executable path unavailable"), SECONDARY)
+                    small(path.unwrap_or("Executable path unavailable"), p.secondary)
                         .w_full()
                         .wrap_anywhere()
                         .selectable(true),
@@ -321,12 +323,13 @@ mod tests {
 
     #[test]
     fn cpu_emphasis_keeps_zero_and_multicore_values() {
+        let p = &MIDNIGHT;
         assert_eq!(percent(None), "—");
         assert_eq!(percent(Some(0.0)), "0.0%");
         assert_eq!(percent(Some(325.2)), "325.2%");
         assert_eq!(
-            [0., 0.1, 25., 50., 100.].map(|v| cpu_color(Some(v))),
-            [MUTED, TEXT, ACCENT, HIGH, CRITICAL]
+            [0., 0.1, 25., 50., 100.].map(|v| cpu_color(p, Some(v))),
+            [p.muted, p.text, p.accent, p.high, p.critical]
         );
     }
 }

@@ -12,6 +12,7 @@ type Reading = (u64, Result<Capture, String>);
 enum Command {
     OpenMonitor,
     Run(Option<u64>),
+    Interval(Duration),
     Inspect {
         version: u64,
         all: bool,
@@ -31,6 +32,7 @@ struct State {
     capture: Option<Capture>,
     error: Option<String>,
     paused: bool,
+    interval_secs: u64,
     generation: u64,
     control: Option<mpsc::Sender<Command>>,
     latest: Arc<Mutex<Latest>>,
@@ -40,6 +42,7 @@ struct State {
     show_parent: bool,
     pins: std::collections::HashSet<Identity>,
     monitor_error: bool,
+    theme: view::Theme,
     font_size: u8,
     query: TextEdit,
     column: Column,
@@ -54,6 +57,7 @@ impl State {
             capture: None,
             error: None,
             paused: false,
+            interval_secs: 3,
             generation: 0,
             control: None,
             paths: Paths::new(),
@@ -63,12 +67,24 @@ impl State {
             pins: Default::default(),
             monitor_error: false,
             latest: Arc::default(),
+            theme: view::Theme::Midnight,
             font_size: view::DEFAULT_SIZE,
             query: TextEdit::new(""),
             column: Column::Cpu,
             descending: true,
             order: Vec::new(),
             selected: None,
+        }
+    }
+
+    fn cycle_interval(&mut self) {
+        self.interval_secs = match self.interval_secs {
+            3 => 5,
+            5 => 10,
+            _ => 3,
+        };
+        if let Some(tx) = &self.control {
+            let _ = tx.send(Command::Interval(Duration::from_secs(self.interval_secs)));
         }
     }
 
@@ -175,6 +191,7 @@ fn setup(s: &mut State, wake: rune::Waker) {
     let (tx, rx) = mpsc::channel();
     s.control = Some(tx);
     let latest = s.latest.clone();
+    let mut interval = Duration::from_secs(s.interval_secs);
     std::thread::spawn(move || {
         let mut generation = 0;
         let mut sampler = Sampler::new();
@@ -182,7 +199,6 @@ fn setup(s: &mut State, wake: rune::Waker) {
         let mut inspection = 0;
         let mut all_paths = false;
         let mut ids = Vec::new();
-        let interval = Duration::from_secs(3);
         loop {
             let command = match next {
                 Some(at) => rx.recv_timeout(at.saturating_duration_since(Instant::now())),
@@ -196,6 +212,16 @@ fn setup(s: &mut State, wake: rune::Waker) {
                         .status();
                     latest.lock().unwrap().monitor_error = Some(!result.is_ok_and(|s| s.success()));
                     wake();
+                    continue;
+                }
+                Ok(Command::Interval(duration)) => {
+                    let now = Instant::now();
+                    if let Some(at) = next
+                        && at > now
+                    {
+                        next = Some((at - interval + duration).max(now));
+                    }
+                    interval = duration;
                     continue;
                 }
                 Ok(Command::Run(id)) => {
@@ -256,6 +282,7 @@ fn main() {
         min_size: Some((720.0, 360.0)),
         ..AppSpec::new("rtipp", (1160.0, 740.0), State::new, view::window)
     })
+    .color_scheme(rune::ColorScheme::Dark)
     .titlebar(rune::Titlebar::new(view::TITLE_HEIGHT))
     .run();
 }

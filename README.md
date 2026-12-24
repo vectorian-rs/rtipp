@@ -15,6 +15,10 @@ Open `rtipp.app`. If you're starting from source, follow the [build instructions
 
 Use **↑/↓** in the table to change selection. **Esc** clears search and returns to the table; press it again to close details. **⌘+** and **⌘−** change text size, **⌘0** resets it, and **⌘Q** quits.
 
+Click **3s ↻** in the title bar to cycle through **3, 5, and 10 seconds**. You can change the interval while paused without resuming. It resets to 3 seconds on launch.
+
+Choose **Midnight** (default), **Wheat**, **Graphite** or **Paper** beside Pause. **System** follows macOS, switching between Midnight and Wheat. Press **⌘T** to cycle, or click the **Theme** button in narrow windows. The choice lasts until you quit.
+
 ## Read the numbers
 
 - **CPU:** In a process row, 100% means one logical core. A process using two cores fully can show 200%. The summary measures the whole Mac, where 100% means all cores are busy.
@@ -23,7 +27,7 @@ Use **↑/↓** in the table to change selection. **Esc** clears search and retu
 
 ## How rtipp works
 
-**Sampling and drawing run independently.** The table gets fresh data every three seconds, but scrolling doesn't wait for the next sample. Scrolling also doesn't trigger more process reads.
+**Sampling and drawing run independently.** The table gets fresh data every three seconds by default, but scrolling doesn't wait for the next sample. Scrolling also doesn't trigger more process reads.
 
 1. **Collect.** A Rust worker thread runs the [sampler](src/sample.rs). [sysinfo](https://docs.rs/sysinfo/0.35.2/sysinfo/) supplies system CPU and RAM readings. For individual processes, rtipp calls macOS APIs directly using [libc](https://docs.rs/libc/) and native bindings. This lets it read process statistics without collecting command-line arguments or environment variables.
 2. **Update.** The worker leaves the latest snapshot for the [UI](src/main.rs) rather than queuing every refresh. The table filters and sorts row indices. Selection and pins use PID plus start time, so a new process that reuses a PID doesn't inherit the old process's pin.

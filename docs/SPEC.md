@@ -11,10 +11,10 @@
 
 ## Window
 
-One resizable window, one high-contrast palette, compact rows and aligned numeric columns. Example with invented values:
+One resizable window, high-contrast palettes, compact rows and aligned numeric columns. Example with invented values:
 
 ```text
-rtipp                                            Live · 3s  [Pause]
+rtipp               Live [3s ↻]  [Midnight | Wheat | Graphite | Paper | System]  [Pause]
 CPU usage 23%    Memory 29%    Storage 70%    System    Network I/O
 [ Search name or PID     ⌘F ]     2 processes   Updated 14:02:06 UTC
 Name                 PID   Status         CPU ↓    Memory    Runtime
@@ -22,6 +22,7 @@ example-worker       314   Running        152%    218 MiB   00:04:13
 example-editor        42   Sleeping         2%     86 MiB   01:12:07
 ```
 
+- Choose Midnight (default), Wheat, Graphite or Paper beside Pause. System follows macOS, using Midnight or Wheat. Cycle with ⌘T or the compact Theme button in narrow windows. The choice lasts for the session.
 - Keep the native window controls clear of the draggable title and pause button. Show per-core CPU, RAM, startup volume space, uptime, 1/5/15-minute load and Wi-Fi/Ethernet rates. Read local counters only; no network requests. At reduced space, condense to CPU and memory, then prioritize the process table.
 - Summary and table share one capture. Search and sort affect only the table. Show system CPU as a percentage of the whole machine, memory as used/total. For processes, 100% CPU means one logical core; do not cap at 100%. Show resident memory in binary units and elapsed runtime without wrapping at 24 hours. Explain CPU units in accessible labels or help text.
 - Show a loading state until the first capture. Display available rows immediately; show `—` for unavailable data, including CPU before a valid interval for each process. Real zero stays zero. Never present an unreadable value as measured.
@@ -35,7 +36,7 @@ example-editor        42   Sleeping         2%     86 MiB   01:12:07
 
 ## Sampling and lifecycle
 
-- Capture at launch, then every 3 seconds on a monotonic clock. Reuse one sampler, request only needed fields, skip missed ticks and never overlap reads. Keep only the latest data, not a queue of frames.
+- Capture at launch, then every 3, 5 or 10 seconds on a monotonic clock. Cycle the interval in the title bar without resetting the sampler or resuming a paused session. Default to 3 seconds on launch. Reuse one sampler, request only needed fields, skip missed ticks and never overlap reads. Keep only the latest data, not a queue of frames.
 - Pause stops periodic sampling and freezes the last capture; explicit selection or enabling Full path may still resolve verified executable paths; search and sort still work. Reject an in-flight result from before pause even if resume happened before delivery. Resume immediately with a fresh baseline; do not average CPU over the pause.
 - On a reported capture failure, retain the last successful data and timestamp, mark it stale and retry on the next tick. Without prior data, show an error instead of an empty table. Clear the warning on recovery. One inaccessible process must not break the rest.
 - Close or ⌘Q quits and stops the worker. No tray or background mode. Do not collect command lines or environment variables. No analytics, settings migration, process actions or live data in logs, test assets or shared screenshots.
@@ -50,6 +51,7 @@ src/sample.rs         native readings, timing and warm-up
 src/view.rs           window layout, toolbar, input, ordering and shared styles
 src/view/overview.rs  system panels, per-core meters and network rates
 src/view/table.rs     headers, virtual rows and selected-process details
+src/view/theme.rs     palettes, appearance selection and contrast checks
 ```
 
 ```text
@@ -64,4 +66,4 @@ Use Rune and `std` for the UI; add `sysinfo` only for live sampling. No workspac
 
 ## Acceptance boundary
 
-The reference [feature inventory](initial.md#what-the-reference-actually-does) lists intentional omissions, including termination, tree view, port search, charts and themes. No installer or auto-updater in this scope. The native Metal path, usable keyboard and VoiceOver interactions, correct readings and no continuous redraw when unchanged are requirements. Size and timing numbers in [PLAN.md](PLAN.md#measurement-protocol) are evaluation targets, not measured results.
+The reference [feature inventory](initial.md#what-the-reference-actually-does) lists intentional omissions, including termination, tree view, port search, charts and custom themes. No installer or auto-updater in this scope. The native Metal path, usable keyboard and VoiceOver interactions, correct readings and no continuous redraw when unchanged are requirements. Size and timing numbers in [PLAN.md](PLAN.md#measurement-protocol) are evaluation targets, not measured results.
