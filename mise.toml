@@ -17,6 +17,10 @@ run = [
   ''',
 ]
 
+[tasks.complexity]
+description = "Compare committed HEAD with the merge base of origin/main"
+run = "bun scripts/complexity.ts"
+
 [tasks.app]
 description = "Build and launch rtipp with its macOS app icon"
 depends = ["check"]

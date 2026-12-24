@@ -24,3 +24,7 @@ If prompted, review [mise.toml](mise.toml) and run `mise trust` before retrying.
 Process CPU uses one logical core as 100%, so a busy process can exceed 100%. The system summary measures CPU across the whole machine. A dash (`—`) means a reading is unavailable, not zero. CPU needs two samples before it can be shown.
 
 See the [specification](SPEC.md) for intended behavior and the [project plan](PLAN.md) for measurements and outstanding checks.
+
+## Measuring code simplicity
+
+The [simplicity guide](prompts/simplicity.md) explains how we use Clippy and Bun to compare a pull request with its starting point and how to interpret the results. See [PR #2](https://github.com/vectorian-rs/rtipp/pull/2#issue-embedded-title) for a before-and-after example.
