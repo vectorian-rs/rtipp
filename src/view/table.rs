@@ -206,9 +206,7 @@ fn process(p: &Palette, s: &State, i: usize) -> El {
                     _ if value == "—" => p.muted,
                     _ => p.text,
                 };
-                text(value)
-                    .font(TextStyle::new(14.0, 400.0).family(Family::SystemMono))
-                    .color(Color::srgb(color))
+                number(value, color)
             }
         };
         if matches!(column, Name | Status | Path) {
@@ -217,6 +215,41 @@ fn process(p: &Palette, s: &State, i: usize) -> El {
         item = item.child(slot.child(content));
     }
     item
+}
+
+fn number(value: String, color: u32) -> El {
+    text(value)
+        .font(TextStyle::new(14.0, 400.0).family(Family::SystemMono))
+        .color(Color::srgb(color))
+}
+
+fn fields(p: &Palette, r: &Row, width: f32, compact: bool) -> El {
+    let columns = if compact { 4 } else { 7 };
+    let field = |title: &str, value: El| {
+        col()
+            .w((width - 32.0) / columns as f32)
+            .pr(8.0)
+            .gap(2.0)
+            .child(small(title, p.muted))
+            .child(value.w_full().wrap_anywhere())
+    };
+    let rss = r.rss.map_or_else(|| "—".into(), memory);
+    let runtime = r.runtime.map_or_else(|| "—".into(), duration);
+    let mut cells = [
+        field("PID", number(r.pid.to_string(), p.text)),
+        field("Parent PID", number(r.parent.to_string(), p.text)),
+        field("User ID", number(r.uid.to_string(), p.text)),
+        field("Status", label(&r.status, p.text)),
+        field("CPU", number(percent(r.cpu), p.text)),
+        field("Memory", number(rss, p.text)),
+        field("Runtime", number(runtime, p.text)),
+    ]
+    .into_iter();
+    let mut group = col().w_full().gap(8.0);
+    while cells.len() > 0 {
+        group = group.child(row().w_full().children(cells.by_ref().take(columns)));
+    }
+    group
 }
 
 fn action(p: &Palette, key: &'static str, title: &'static str) -> El {
@@ -234,22 +267,16 @@ fn action(p: &Palette, key: &'static str, title: &'static str) -> El {
         .child(small(title, p.accent))
 }
 
-pub(super) fn details(p: &Palette, s: &State, r: &Row) -> El {
+pub(super) fn details(p: &Palette, s: &State, r: &Row, width: f32, height: f32) -> El {
     let path = s.path(r);
     let name = path
         .and_then(|p| p.rsplit('/').next())
         .filter(|file| file.starts_with(&r.name) && matches!(r.name.len(), 15 | 16 | 31 | 32))
         .unwrap_or(&r.name);
-    let mut heading = row().w_full().gap(16.0).center_y().child(
-        label(name, p.text)
-            .grow(1.0)
-            .shrink()
-            .wrap_anywhere()
-            .selectable(true),
-    );
+    let mut actions = row().gap(8.0);
     if let Some(start) = r.start {
         let id = (r.pid, start);
-        heading = heading.child(
+        actions = actions.child(
             action(
                 p,
                 "pin",
@@ -265,7 +292,7 @@ pub(super) fn details(p: &Palette, s: &State, r: &Row) -> El {
             }),
         );
     }
-    heading = heading.child(
+    actions = actions.child(
         action(
             p,
             "monitor",
@@ -281,33 +308,39 @@ pub(super) fn details(p: &Palette, s: &State, r: &Row) -> El {
             }
         }),
     );
-    let stats = format!(
-        "PID {}   |   Parent PID {}   |   User ID {}   |   {}   |   CPU {}   |   Memory {}   |   Runtime {}",
-        r.pid,
-        r.parent,
-        r.uid,
-        r.status,
-        percent(r.cpu),
-        r.rss.map_or_else(|| "—".into(), memory),
-        r.runtime.map_or_else(|| "—".into(), duration)
-    );
+    let compact = width < 816.0;
+    let title = label(name, p.text).wrap_anywhere().selectable(true);
+    let heading = if compact {
+        col()
+            .w_full()
+            .gap(4.0)
+            .child(title.w_full())
+            .child(row().w_full().justify_end().child(actions))
+    } else {
+        row()
+            .w_full()
+            .gap(16.0)
+            .center_y()
+            .child(title.grow(1.0).shrink())
+            .child(actions)
+    };
     col()
         .key(format!("detail-{}", r.pid))
         .label("Selected process and executable path")
         .focusable(true)
         .w_full()
-        .max_h(108.0)
+        .max_h((height / 3.0).clamp(96.0, 180.0))
         .fill(Color::srgb(p.surface))
         .border_sides([1.0, 0.0, 0.0, 0.0], Color::srgb(p.border))
         .scroll(ScrollSpec::default())
         .child(
             col()
                 .w_full()
-                .px(20.0)
-                .py(10.0)
-                .gap(5.0)
+                .px(16.0)
+                .py(6.0)
+                .gap(if compact { 4.0 } else { 8.0 })
                 .child(heading)
-                .child(small(stats, p.secondary).w_full().wrap_anywhere())
+                .child(fields(p, r, width, compact))
                 .child(
                     small(path.unwrap_or("Executable path unavailable"), p.secondary)
                         .w_full()
@@ -320,6 +353,30 @@ pub(super) fn details(p: &Palette, s: &State, r: &Row) -> El {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn details_reflow_whole_fields() {
+        let r = Row {
+            name: "Example".into(),
+            pid: 2048,
+            parent: 101,
+            uid: 501,
+            start: None,
+            status: "Sleeping".into(),
+            cpu: Some(0.0),
+            rss: None,
+            runtime: None,
+        };
+        for (width, compact, expected) in [(1160.0, false, &[7][..]), (540.0, true, &[4, 3][..])] {
+            let grid = fields(&MIDNIGHT, &r, width, compact);
+            let counts: Vec<_> = grid
+                .children
+                .iter()
+                .map(|line| line.children.len())
+                .collect();
+            assert_eq!(counts, expected);
+        }
+    }
 
     #[test]
     fn cpu_emphasis_keeps_zero_and_multicore_values() {
