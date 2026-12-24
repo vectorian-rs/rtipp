@@ -14,7 +14,7 @@
 One resizable window, high-contrast palettes, compact rows and aligned numeric columns. Example with invented values:
 
 ```text
-rtipp               Live · 3s  [Midnight | Light | System]  [Pause]
+rtipp               Live · 3s  [Midnight | Pastel | Graphite | Paper | System]  [Pause]
 CPU usage 23%    Memory 29%    Storage 70%    System    Network I/O
 [ Search name or PID     ⌘F ]     2 processes   Updated 14:02:06 UTC
 Name                 PID   Status         CPU ↓    Memory    Runtime
@@ -22,7 +22,7 @@ example-worker       314   Running        152%    218 MiB   00:04:13
 example-editor        42   Sleeping         2%     86 MiB   01:12:07
 ```
 
-- Choose Midnight (default), Light or System beside Pause, or cycle with ⌘T. System follows changes in macOS appearance. The choice lasts for the session.
+- Choose Midnight (default), Pastel, Graphite or Paper beside Pause. System follows macOS, using Midnight or Pastel. Cycle with ⌘T or the compact Theme button in narrow windows. The choice lasts for the session.
 - Keep the native window controls clear of the draggable title and pause button. Show per-core CPU, RAM, startup volume space, uptime, 1/5/15-minute load and Wi-Fi/Ethernet rates. Read local counters only; no network requests. At reduced space, condense to CPU and memory, then prioritize the process table.
 - Summary and table share one capture. Search and sort affect only the table. Show system CPU as a percentage of the whole machine, memory as used/total. For processes, 100% CPU means one logical core; do not cap at 100%. Show resident memory in binary units and elapsed runtime without wrapping at 24 hours. Explain CPU units in accessible labels or help text.
 - Show a loading state until the first capture. Display available rows immediately; show `—` for unavailable data, including CPU before a valid interval for each process. Real zero stays zero. Never present an unreadable value as measured.
@@ -51,6 +51,7 @@ src/sample.rs         native readings, timing and warm-up
 src/view.rs           window layout, toolbar, input, ordering and shared styles
 src/view/overview.rs  system panels, per-core meters and network rates
 src/view/table.rs     headers, virtual rows and selected-process details
+src/view/theme.rs     palettes, appearance selection and contrast checks
 ```
 
 ```text

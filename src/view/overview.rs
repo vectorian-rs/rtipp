@@ -47,7 +47,7 @@ fn panel(
             value.map_or(p.muted, |v| system_color(p, v, color)),
         ));
     }
-    col()
+    let card = col()
         .min_w(width)
         .grow(growth)
         .px(12.0)
@@ -56,7 +56,12 @@ fn panel(
         .radius(10.0)
         .fill(Color::srgb(p.surface))
         .border(1.0, Color::srgb(p.border))
-        .child(heading)
+        .child(heading);
+    if let Some([start, end]) = p.gradient {
+        card.linear_gradient(2.2, [(0.0, Color::srgb(start)), (1.0, Color::srgb(end))])
+    } else {
+        card
+    }
 }
 
 fn stat(p: &Palette, name: &str, value: String) -> El {

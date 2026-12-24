@@ -1,5 +1,11 @@
 mod overview;
 mod table;
+mod theme;
+
+#[cfg(test)]
+use theme::MIDNIGHT;
+use theme::Palette;
+pub(crate) use theme::Theme;
 
 use crate::{Row, State};
 use rune::{Color, ColorScheme, Cx, El, Key, KeyEvent, TextStyle, Tx, col, row, text, text_input};
@@ -7,70 +13,6 @@ use std::{cmp::Ordering, time::UNIX_EPOCH};
 
 pub const TITLE_HEIGHT: f32 = 48.0;
 pub const DEFAULT_SIZE: u8 = 15;
-
-struct Palette {
-    window: u32,
-    surface: u32,
-    alternate: u32,
-    elevated: u32,
-    header: u32,
-    border: u32,
-    outline: u32,
-    text: u32,
-    secondary: u32,
-    muted: u32,
-    accent: u32,
-    selected: u32,
-    hover: u32,
-    ram: u32,
-    running: u32,
-    warning: u32,
-    high: u32,
-    critical: u32,
-}
-
-const MIDNIGHT: Palette = Palette {
-    window: 0x171822,
-    surface: 0x1e202c,
-    alternate: 0x222431,
-    elevated: 0x292c3b,
-    header: 0x252836,
-    border: 0x383c50,
-    outline: 0x79849e,
-    text: 0xe2e6f3,
-    secondary: 0xb8bfd6,
-    muted: 0xacb6cf,
-    accent: 0x89b4fa,
-    selected: 0x303f5c,
-    hover: 0x292f42,
-    ram: 0xb4befe,
-    running: 0xa6e3a1,
-    warning: 0xf9e2af,
-    high: 0xfab387,
-    critical: 0xf38ba8,
-};
-
-// Catppuccin Latte with deeper accents for contrast on selected rows.
-const LIGHT: Palette = Palette {
-    window: 0xe6e9ef,
-    surface: 0xeff1f5,
-    alternate: 0xeaedf4,
-    elevated: 0xe1e5f1,
-    header: 0xdce0e8,
-    border: 0xc3c8d6,
-    outline: 0x72768e,
-    text: 0x4c4f69,
-    secondary: 0x555873,
-    muted: 0x5c5f77,
-    accent: 0x194bc5,
-    selected: 0xd7e1fb,
-    hover: 0xe2e8fa,
-    ram: 0x7526c1,
-    running: 0x286421,
-    warning: 0x835006,
-    high: 0xa23e06,
-    critical: 0xb51446,
-};
 
 const TABLE: &str = "processes";
 const SEARCH: &str = "search";
@@ -114,10 +56,6 @@ fn compare<T: PartialOrd>(a: Option<T>, b: Option<T>, desc: bool) -> Ordering {
 }
 
 impl State {
-    fn set_theme(&mut self, theme: ColorScheme, tx: &mut Tx) {
-        self.theme = theme;
-        tx.set_color_scheme(theme);
-    }
     fn columns(&self) -> impl Iterator<Item = (Column, &'static str, f32, f32)> {
         COLUMNS.into_iter().filter(|(c, ..)| match c {
             Parent => self.show_parent,
@@ -225,14 +163,7 @@ pub fn shortcut(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Command('+' | '=') => s.font_size = (s.font_size + 1).min(20),
         Key::Command('-') => s.font_size = (s.font_size - 1).max(12),
         Key::Command('0') => s.font_size = DEFAULT_SIZE,
-        Key::Command('t') => {
-            let next = match s.theme {
-                ColorScheme::Dark => ColorScheme::Light,
-                ColorScheme::Light => ColorScheme::System,
-                ColorScheme::System => ColorScheme::Dark,
-            };
-            s.set_theme(next, tx);
-        }
+        Key::Command('t') => s.cycle_theme(tx),
         Key::Command('f') => tx.focus(SEARCH, true),
         Key::Escape if s.query.text.is_empty() && tx.focused() != Some(SEARCH) => s.select(None),
         Key::Escape => {
@@ -300,50 +231,7 @@ fn label(value: impl Into<String>, color: u32) -> El {
         .color(Color::srgb(color))
 }
 
-fn palette(theme: ColorScheme, system_dark: bool) -> &'static Palette {
-    if theme.is_dark(system_dark) {
-        &MIDNIGHT
-    } else {
-        &LIGHT
-    }
-}
-
-fn theme_switcher(p: &Palette, current: ColorScheme) -> El {
-    let mut group = row()
-        .h(30.0)
-        .center_y()
-        .px(2.0)
-        .radius(7.0)
-        .fill(Color::srgb(p.window));
-    for (theme, name) in [
-        (ColorScheme::Dark, "Midnight"),
-        (ColorScheme::Light, "Light"),
-        (ColorScheme::System, "System"),
-    ] {
-        let active = theme == current;
-        let mut button = row()
-            .key(name)
-            .role("button")
-            .focusable(true)
-            .label(format!("{name} theme"))
-            .a11y_selected(active)
-            .h(26.0)
-            .px(7.0)
-            .center()
-            .radius(5.0)
-            .child(small(name, if active { p.accent } else { p.secondary }))
-            .on_press(move |s: &mut State, tx: &mut Tx| s.set_theme(theme, tx));
-        button = if active {
-            button.fill(Color::srgb(p.selected))
-        } else {
-            button.hover(Color::srgb(p.hover))
-        };
-        group = group.child(button);
-    }
-    group
-}
-
-fn titlebar(p: &Palette, s: &State, inset: f32) -> El {
+fn titlebar(p: &Palette, s: &State, inset: f32, width: f32) -> El {
     let (status, color) = if s.error.is_some() {
         (
             if s.capture.is_some() {
@@ -380,7 +268,7 @@ fn titlebar(p: &Palette, s: &State, inset: f32) -> El {
         .child(row().grow(1.0))
         .child(row().w(7.0).h(7.0).radius(3.5).fill(Color::srgb(color)))
         .child(label(status, p.secondary))
-        .child(theme_switcher(p, s.theme))
+        .child(theme::switcher(p, s.theme, width < 660.0))
         .child(
             row()
                 .key("pause")
@@ -496,7 +384,7 @@ fn toolbar(p: &Palette, state: &State, width: f32) -> El {
 }
 
 pub fn window(state: &State, cx: &mut Cx<State>) -> El {
-    let p = palette(state.theme, cx.system_dark());
+    let p = state.theme.palette(cx.system_dark());
     let zoom = f32::from(state.font_size) / f32::from(DEFAULT_SIZE);
     cx.zoom(zoom);
     cx.titlebar_height(TITLE_HEIGHT * zoom);
@@ -509,7 +397,7 @@ pub fn window(state: &State, cx: &mut Cx<State>) -> El {
         .w_full()
         .h_full()
         .fill(Color::srgb(p.window))
-        .child(titlebar(p, state, inset));
+        .child(titlebar(p, state, inset, width));
     let min_height = if state.selected.is_some() {
         390.0
     } else {
@@ -550,64 +438,6 @@ mod tests {
             }
             assert_eq!(s.font_size, size);
             assert_eq!(s.selected, Some(id));
-        }
-    }
-
-    #[test]
-    fn palette_contrast() {
-        let light = |color| Color::srgb(color).luminance() + 0.05;
-        let contrast = |a, b| light(a).max(light(b)) / light(a).min(light(b));
-        for p in [&MIDNIGHT, &LIGHT] {
-            for bg in [
-                p.window,
-                p.surface,
-                p.alternate,
-                p.header,
-                p.elevated,
-                p.hover,
-                p.selected,
-            ] {
-                for fg in [
-                    p.text,
-                    p.secondary,
-                    p.muted,
-                    p.accent,
-                    p.high,
-                    p.critical,
-                    p.warning,
-                    p.running,
-                    p.ram,
-                ] {
-                    assert!(contrast(fg, bg) >= 4.5, "{fg:x} on {bg:x}");
-                }
-            }
-            for fg in [p.accent, p.ram, p.warning, p.high, p.critical] {
-                assert!(contrast(fg, p.border) >= 3.0);
-            }
-            assert!(contrast(p.outline, p.hover) >= 3.0);
-        }
-    }
-
-    #[test]
-    fn theme_cycles_and_system_tracks_appearance() {
-        let mut s = State::new();
-        let mut tx = Tx::default();
-        let key = KeyEvent {
-            key: Key::Command('t'),
-            mods: Default::default(),
-        };
-        assert_eq!(s.theme, ColorScheme::Dark);
-        for theme in [ColorScheme::Light, ColorScheme::System, ColorScheme::Dark] {
-            assert!(shortcut(&mut s, &key, &mut tx));
-            assert_eq!(s.theme, theme);
-            assert_eq!(
-                palette(s.theme, false).window == LIGHT.window,
-                theme != ColorScheme::Dark
-            );
-            assert_eq!(
-                palette(s.theme, true).window == MIDNIGHT.window,
-                theme != ColorScheme::Light
-            );
         }
     }
 
