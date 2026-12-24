@@ -1,29 +1,85 @@
 # rtipp
 
-A read-only process monitor for M-series Macs. Find out which processes are using CPU or memory, then pin one to follow it as the table refreshes every three seconds. The app runs locally and uses Rust, Rune and Metal.
+rtipp is a read-only process monitor for M-series Macs. Use it to find what's keeping the CPU busy, see which processes occupy the most RAM, and follow a process as its usage changes.
 
-## Build and run
+Learning Rust GUI programming? [Follow a keystroke through Rune](#learn-rune-by-following-a-keystroke) to see how a text field updates a table.
 
-This is a live prototype. It targets macOS 15.0 and has been tested on 15.7.7. Compatibility with 15.0 is unverified.
+## Find and follow a process
 
-Install Apple’s Command Line Tools, native arm64 Rust with `rustfmt` and `clippy`, and [mise](https://mise.jdx.dev/). From the repository root, run:
+Open `rtipp.app`. If you're starting from source, follow the [build instructions](docs/BUILD.md).
 
-```sh
-mise run app
+1. **Find a busy process.** The table starts sorted by CPU. Click **Memory** to see the largest processes first, or click the same heading again to reverse the order.
+2. **Narrow the list.** Press **⌘F** and type part of a name or an exact process ID (PID). Search filters the table, but the summary still describes the whole Mac.
+3. **Follow a process.** Select a row to see its executable path, parent PID and other details. Choose **Pin to top**, then clear the search. The process stays above unpinned rows even as the table reorders. Pins last for the session.
+4. **Inspect a moment in time.** Choose **Pause** to freeze the readings. You can still search and sort. Choose **Resume** to start taking fresh samples.
+
+Use **↑/↓** in the table to change selection. **Esc** clears search and returns to the table; press it again to close details. **⌘+** and **⌘−** change text size, **⌘0** resets it, and **⌘Q** quits.
+
+## Read the numbers
+
+- **CPU:** In a process row, 100% means one logical core. A process using two cores fully can show 200%. The summary measures the whole Mac, where 100% means all cores are busy.
+- **Memory:** Each row shows resident memory (RSS), the process's pages currently in RAM. Shared pages can appear in more than one process, so adding the rows won't give you total system usage.
+- **`—` means unavailable**, not zero. CPU usage is calculated from the change in CPU time between two samples, so a new process needs a second reading.
+
+## How rtipp works
+
+**Sampling and drawing run independently.** The table gets fresh data every three seconds, but scrolling doesn't wait for the next sample. Scrolling also doesn't trigger more process reads.
+
+1. **Collect.** A Rust worker thread runs the [sampler](src/sample.rs). [sysinfo](https://docs.rs/sysinfo/0.35.2/sysinfo/) supplies system CPU and RAM readings. For individual processes, rtipp calls macOS APIs directly using [libc](https://docs.rs/libc/) and native bindings. This lets it read process statistics without collecting command-line arguments or environment variables.
+2. **Update.** The worker leaves the latest snapshot for the [UI](src/main.rs) rather than queuing every refresh. The table filters and sorts row indices. Selection and pins use PID plus start time, so a new process that reuses a PID doesn't inherit the old process's pin.
+3. **Render.** [Rune](https://github.com/anomalyco/rune) builds the window and handles text, layout and input. The [table](src/view/table.rs) uses Rune's `virtual_rows`: it builds rows for the visible part of the list instead of laying out every process on each scroll. Rune draws the interface through **Metal**, Apple's GPU graphics API. The GPU renders the window; it doesn't sample processes.
+
+See [Cargo.toml](Cargo.toml) for dependency versions and enabled features.
+
+## Learn Rune by following a keystroke
+
+Run `mise run app`, choose **Pause**, and type `rtipp` into search. The table changes even though the sampler is stopped. Here's how to build that interaction.
+
+### 1. Give the window some state
+
+Start at the bottom of [src/main.rs](src/main.rs). This line tells Rune how to create the app's data and how to turn that data into a window:
+
+```rust
+AppSpec::new("rtipp", (1160.0, 740.0), State::new, view::window)
 ```
 
-If prompted, review [mise.toml](mise.toml) and run `mise trust` before retrying. The task checks formatting, runs tests and Clippy, builds the release, then signs, verifies and opens `target/rtipp.app`. Use `mise run check` to do everything except launch the app.
+Notice that `State::new` and `view::window` have no parentheses. We're passing functions for Rune to call, not calling them ourselves. `State` holds the latest readings, the search text and the order of the matching rows.
 
-## Follow a process
+### 2. Connect an input to that state
 
-1. Press **⌘F** and enter part of a process name or an exact PID.
-2. Select a row to inspect its details. Choose **Pin to top**, then clear the search to see it alongside other processes. Pins last for the session.
-3. Click **Memory** to sort by resident memory. Click again to reverse the order.
-4. Choose **Pause** to search and sort a frozen snapshot, then **Resume** for fresh readings.
+In `search_field` in [src/view.rs](src/view.rs), `row()` arranges children side by side and `col()` stacks them vertically. The search row contains a text input and a label. Look for these two lines on the input:
 
-Process CPU uses one logical core as 100%, so a busy process can exceed 100%. The system summary measures CPU across the whole machine. A dash (`—`) means a reading is unavailable, not zero. CPU needs two samples before it can be shown.
+```rust
+.on_edit(|state: &mut State| &mut state.query)
+.on_input_change(filter)
+```
 
-See the [specification](SPEC.md) for intended behavior and the [project plan](PLAN.md) for measurements and outstanding checks.
+The first line tells Rune where to edit the text. The `|state: &mut State|` syntax introduces a closure, a small anonymous function. Here it borrows the state mutably (`&mut State`) and hands Rune just the editable `query` field. The second line tells Rune what to do when the text changes:
+
+```rust
+fn filter(s: &mut State, tx: &mut Tx) {
+    s.reorder();
+    tx.scroll_to_instant(TABLE, 0.0, 0.0);
+}
+```
+
+The two lines have different jobs. `s.reorder()` changes the app's data. `tx.scroll_to_instant(...)` asks Rune to move the viewport so the first match is visible.
+
+### 3. Draw the result
+
+Imagine the snapshot contains `[editor, rtipp, worker]`. Searching for `rtipp` leaves `s.order` equal to `[1]`. The first visible row is now the second process in the snapshot. No process record moved.
+
+In [src/view/table.rs](src/view/table.rs), `virtual_rows` takes the row count, row height, a function that identifies each row, and `process`, the function that builds one row. `process` takes `&State`, not `&mut State`: it only needs to read the result. That's a useful pattern for your own GUI: **handle input by changing state, then describe what the screen should look like from that state.**
+
+### Try a small change
+
+In `search_field`, find `format!("{} found", state.order.len())` and replace it with:
+
+```rust
+format!("{} matches for {}", state.order.len(), state.query.text.trim())
+```
+
+Quit the app, run `mise run app` again, and type a short query. Watch the label change with each edit. Clear the query and the `⌘F` hint returns. You changed the view without adding an event handler or touching the sampler.
 
 ## Measuring code simplicity
 

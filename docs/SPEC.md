@@ -60,7 +60,7 @@ Rune view    → summary + visible rows from memory
 
 Keep the normal path readable in one or two app calls after the callback. A file boundary does not require an interface. The worker owns `System`; the UI owns the latest readings, query, sort and selection. Use a single standard-library worker with an interruptible wait for pause/resume/quit. Verify Rune’s delivery and shutdown semantics before choosing any extra synchronization. No system calls in render, no per-frame sampling or full-table cloning. Compute order when inputs change, not on a scroll. Keep checks beside the logic they cover.
 
-Use Rune and `std` for the UI; add `sysinfo` only for live sampling. No workspace, webview, IPC, JSON round-trip, async runtime, event bus, service/repository split, generic provider, global store or custom widget kit. Extract a helper only if it removes real repetition or makes a rule easier to see. If reusing NeoHtop code, retain its [MIT notice](neohtop/LICENSE) and check third-party assets separately.
+Use Rune and `std` for the UI; add `sysinfo` only for live sampling. No workspace, webview, IPC, JSON round-trip, async runtime, event bus, service/repository split, generic provider, global store or custom widget kit. Extract a helper only if it removes real repetition or makes a rule easier to see. If reusing NeoHtop code, retain its MIT notice (`neohtop/LICENSE` in the local reference tree) and check third-party assets separately.
 
 ## Acceptance boundary
 

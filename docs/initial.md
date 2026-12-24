@@ -1,6 +1,6 @@
 # rtipp — design decisions and rewrite research
 
-**Background only.** Start with [AGENTS.md](AGENTS.md). The reference inventory below is not a backlog.
+**Background only.** Start with [AGENTS.md](../AGENTS.md). The reference inventory below is not a backlog.
 
 ## Decision
 
@@ -41,4 +41,4 @@ If scope expands, preserve the tricky behavior, not just the controls. History m
 
 ## Scope boundary
 
-The inventory above explains what we chose not to port. It is not a backlog. Keep the existing NeoHtop installation, data and reference tree untouched. If code is reused, preserve its [MIT notice](neohtop/LICENSE); check third-party assets independently.
+The inventory above explains what we chose not to port. It is not a backlog. Keep the existing NeoHtop installation, data and reference tree untouched. If code is reused, preserve its MIT notice (`neohtop/LICENSE` in the local reference tree); check third-party assets independently.
