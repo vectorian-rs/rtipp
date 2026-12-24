@@ -50,26 +50,28 @@ const MIDNIGHT: Palette = Palette {
     critical: 0xf38ba8,
 };
 
+// Catppuccin Latte with deeper accents for contrast on selected rows.
 const LIGHT: Palette = Palette {
-    window: 0xf0f3f9,
-    surface: 0xffffff,
-    alternate: 0xf7f9fd,
-    elevated: 0xe9eef7,
-    header: 0xeef2fa,
-    border: 0xcbd4e4,
-    outline: 0x66748c,
-    text: 0x182238,
-    secondary: 0x34415a,
-    muted: 0x475570,
-    accent: 0x174eaa,
-    selected: 0xd5e6ff,
-    hover: 0xe2ecfc,
-    ram: 0x5335ac,
-    running: 0x14613d,
-    warning: 0x744900,
-    high: 0x953707,
-    critical: 0xaa1643,
+    window: 0xe6e9ef,
+    surface: 0xeff1f5,
+    alternate: 0xeaedf4,
+    elevated: 0xe1e5f1,
+    header: 0xdce0e8,
+    border: 0xc3c8d6,
+    outline: 0x72768e,
+    text: 0x4c4f69,
+    secondary: 0x555873,
+    muted: 0x5c5f77,
+    accent: 0x194bc5,
+    selected: 0xd7e1fb,
+    hover: 0xe2e8fa,
+    ram: 0x7526c1,
+    running: 0x286421,
+    warning: 0x835006,
+    high: 0xa23e06,
+    critical: 0xb51446,
 };
+
 const TABLE: &str = "processes";
 const SEARCH: &str = "search";
 
