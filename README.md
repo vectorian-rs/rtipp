@@ -14,6 +14,8 @@ mise run app
 
 If prompted, review [mise.toml](mise.toml) and run `mise trust` before retrying. The task checks formatting, runs tests and Clippy, builds the release, then signs, verifies and opens `target/rtipp.app`. Use `mise run check` to do everything except launch the app.
 
+Choose **Midnight**, **Light**, or **System** beside Pause, or press **⌘T** to cycle through them. System follows macOS appearance. Each launch starts in Midnight.
+
 ## Follow a process
 
 1. Press **⌘F** and enter part of a process name or an exact PID.

@@ -40,6 +40,7 @@ struct State {
     show_parent: bool,
     pins: std::collections::HashSet<Identity>,
     monitor_error: bool,
+    theme: rune::ColorScheme,
     font_size: u8,
     query: TextEdit,
     column: Column,
@@ -63,6 +64,7 @@ impl State {
             pins: Default::default(),
             monitor_error: false,
             latest: Arc::default(),
+            theme: rune::ColorScheme::Dark,
             font_size: view::DEFAULT_SIZE,
             query: TextEdit::new(""),
             column: Column::Cpu,
@@ -256,6 +258,7 @@ fn main() {
         min_size: Some((720.0, 360.0)),
         ..AppSpec::new("rtipp", (1160.0, 740.0), State::new, view::window)
     })
+    .color_scheme(rune::ColorScheme::Dark)
     .titlebar(rune::Titlebar::new(view::TITLE_HEIGHT))
     .run();
 }

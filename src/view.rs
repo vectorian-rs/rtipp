@@ -2,30 +2,74 @@ mod overview;
 mod table;
 
 use crate::{Row, State};
-use rune::{Color, Cx, El, Key, KeyEvent, TextStyle, Tx, col, row, text, text_input};
+use rune::{Color, ColorScheme, Cx, El, Key, KeyEvent, TextStyle, Tx, col, row, text, text_input};
 use std::{cmp::Ordering, time::UNIX_EPOCH};
 
 pub const TITLE_HEIGHT: f32 = 48.0;
 pub const DEFAULT_SIZE: u8 = 15;
 
-const WINDOW: u32 = 0x171822;
-const SURFACE: u32 = 0x1e202c;
-const ALTERNATE: u32 = 0x222431;
-const ELEVATED: u32 = 0x292c3b;
-const HEADER: u32 = 0x252836;
-const BORDER: u32 = 0x383c50;
-const OUTLINE: u32 = 0x79849e;
-const TEXT: u32 = 0xe2e6f3;
-const SECONDARY: u32 = 0xb8bfd6;
-const MUTED: u32 = 0xacb6cf;
-const ACCENT: u32 = 0x89b4fa;
-const SELECTED: u32 = 0x303f5c;
-const HOVER: u32 = 0x292f42;
-const RAM: u32 = 0xb4befe;
-const RUNNING: u32 = 0xa6e3a1;
-const WARNING: u32 = 0xf9e2af;
-const HIGH: u32 = 0xfab387;
-const CRITICAL: u32 = 0xf38ba8;
+struct Palette {
+    window: u32,
+    surface: u32,
+    alternate: u32,
+    elevated: u32,
+    header: u32,
+    border: u32,
+    outline: u32,
+    text: u32,
+    secondary: u32,
+    muted: u32,
+    accent: u32,
+    selected: u32,
+    hover: u32,
+    ram: u32,
+    running: u32,
+    warning: u32,
+    high: u32,
+    critical: u32,
+}
+
+const MIDNIGHT: Palette = Palette {
+    window: 0x171822,
+    surface: 0x1e202c,
+    alternate: 0x222431,
+    elevated: 0x292c3b,
+    header: 0x252836,
+    border: 0x383c50,
+    outline: 0x79849e,
+    text: 0xe2e6f3,
+    secondary: 0xb8bfd6,
+    muted: 0xacb6cf,
+    accent: 0x89b4fa,
+    selected: 0x303f5c,
+    hover: 0x292f42,
+    ram: 0xb4befe,
+    running: 0xa6e3a1,
+    warning: 0xf9e2af,
+    high: 0xfab387,
+    critical: 0xf38ba8,
+};
+
+const LIGHT: Palette = Palette {
+    window: 0xf0f3f9,
+    surface: 0xffffff,
+    alternate: 0xf7f9fd,
+    elevated: 0xe9eef7,
+    header: 0xeef2fa,
+    border: 0xcbd4e4,
+    outline: 0x66748c,
+    text: 0x182238,
+    secondary: 0x34415a,
+    muted: 0x475570,
+    accent: 0x174eaa,
+    selected: 0xd5e6ff,
+    hover: 0xe2ecfc,
+    ram: 0x5335ac,
+    running: 0x14613d,
+    warning: 0x744900,
+    high: 0x953707,
+    critical: 0xaa1643,
+};
 const TABLE: &str = "processes";
 const SEARCH: &str = "search";
 
@@ -68,6 +112,10 @@ fn compare<T: PartialOrd>(a: Option<T>, b: Option<T>, desc: bool) -> Ordering {
 }
 
 impl State {
+    fn set_theme(&mut self, theme: ColorScheme, tx: &mut Tx) {
+        self.theme = theme;
+        tx.set_color_scheme(theme);
+    }
     fn columns(&self) -> impl Iterator<Item = (Column, &'static str, f32, f32)> {
         COLUMNS.into_iter().filter(|(c, ..)| match c {
             Parent => self.show_parent,
@@ -175,6 +223,14 @@ pub fn shortcut(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Command('+' | '=') => s.font_size = (s.font_size + 1).min(20),
         Key::Command('-') => s.font_size = (s.font_size - 1).max(12),
         Key::Command('0') => s.font_size = DEFAULT_SIZE,
+        Key::Command('t') => {
+            let next = match s.theme {
+                ColorScheme::Dark => ColorScheme::Light,
+                ColorScheme::Light => ColorScheme::System,
+                ColorScheme::System => ColorScheme::Dark,
+            };
+            s.set_theme(next, tx);
+        }
         Key::Command('f') => tx.focus(SEARCH, true),
         Key::Escape if s.query.text.is_empty() && tx.focused() != Some(SEARCH) => s.select(None),
         Key::Escape => {
@@ -242,7 +298,50 @@ fn label(value: impl Into<String>, color: u32) -> El {
         .color(Color::srgb(color))
 }
 
-fn titlebar(s: &State, inset: f32) -> El {
+fn palette(theme: ColorScheme, system_dark: bool) -> &'static Palette {
+    if theme.is_dark(system_dark) {
+        &MIDNIGHT
+    } else {
+        &LIGHT
+    }
+}
+
+fn theme_switcher(p: &Palette, current: ColorScheme) -> El {
+    let mut group = row()
+        .h(30.0)
+        .center_y()
+        .px(2.0)
+        .radius(7.0)
+        .fill(Color::srgb(p.window));
+    for (theme, name) in [
+        (ColorScheme::Dark, "Midnight"),
+        (ColorScheme::Light, "Light"),
+        (ColorScheme::System, "System"),
+    ] {
+        let active = theme == current;
+        let mut button = row()
+            .key(name)
+            .role("button")
+            .focusable(true)
+            .label(format!("{name} theme"))
+            .a11y_selected(active)
+            .h(26.0)
+            .px(7.0)
+            .center()
+            .radius(5.0)
+            .child(small(name, if active { p.accent } else { p.secondary }))
+            .on_press(move |s: &mut State, tx: &mut Tx| s.set_theme(theme, tx));
+        button = if active {
+            button.fill(Color::srgb(p.selected))
+        } else {
+            button.hover(Color::srgb(p.hover))
+        };
+        group = group.child(button);
+    }
+    group
+}
+
+fn titlebar(p: &Palette, s: &State, inset: f32) -> El {
     let (status, color) = if s.error.is_some() {
         (
             if s.capture.is_some() {
@@ -250,14 +349,14 @@ fn titlebar(s: &State, inset: f32) -> El {
             } else {
                 "Unavailable"
             },
-            WARNING,
+            p.warning,
         )
     } else if s.paused {
-        ("Paused", MUTED)
+        ("Paused", p.muted)
     } else if s.capture.is_none() {
-        ("Loading…", MUTED)
+        ("Loading…", p.muted)
     } else {
-        ("Live · 3s", RUNNING)
+        ("Live · 3s", p.running)
     };
     let action = if s.paused { "Resume" } else { "Pause" };
     row()
@@ -266,19 +365,20 @@ fn titlebar(s: &State, inset: f32) -> El {
         .h(TITLE_HEIGHT)
         .center_y()
         .window_drag()
-        .pl(inset + 18.0)
-        .pr(16.0)
-        .gap(10.0)
-        .fill(Color::srgb(SURFACE))
-        .border_sides([0.0, 0.0, 1.0, 0.0], Color::srgb(BORDER))
+        .pl(inset + 12.0)
+        .pr(12.0)
+        .gap(7.0)
+        .fill(Color::srgb(p.surface))
+        .border_sides([0.0, 0.0, 1.0, 0.0], Color::srgb(p.border))
         .child(
             text("rtipp")
                 .font(TextStyle::new(16.0, 650.0))
-                .color(Color::srgb(TEXT)),
+                .color(Color::srgb(p.text)),
         )
         .child(row().grow(1.0))
         .child(row().w(7.0).h(7.0).radius(3.5).fill(Color::srgb(color)))
-        .child(label(status, SECONDARY))
+        .child(label(status, p.secondary))
+        .child(theme_switcher(p, s.theme))
         .child(
             row()
                 .key("pause")
@@ -286,12 +386,12 @@ fn titlebar(s: &State, inset: f32) -> El {
                 .label(action)
                 .focusable(true)
                 .center()
-                .w(84.0)
+                .w(74.0)
                 .h(30.0)
                 .radius(7.0)
-                .fill(Color::srgb(ELEVATED))
-                .hover(Color::srgb(HOVER))
-                .child(label(action, ACCENT))
+                .fill(Color::srgb(p.elevated))
+                .hover(Color::srgb(p.hover))
+                .child(label(action, p.accent))
                 .on_press(State::toggle),
         )
 }
@@ -302,7 +402,7 @@ fn small(value: impl Into<String>, color: u32) -> El {
         .color(Color::srgb(color))
 }
 
-fn toggle(column: Column, title: &'static str, enabled: bool) -> El {
+fn toggle(p: &Palette, column: Column, title: &'static str, enabled: bool) -> El {
     row()
         .key(format!("show-{title}"))
         .role("button")
@@ -316,14 +416,14 @@ fn toggle(column: Column, title: &'static str, enabled: bool) -> El {
         .center()
         .radius(7.0)
         .gap(5.0)
-        .fill(Color::srgb(if enabled { SELECTED } else { ELEVATED }))
-        .hover(Color::srgb(HOVER))
-        .child(small(if enabled { "✓" } else { "+" }, ACCENT))
-        .child(small(title, SECONDARY))
+        .fill(Color::srgb(if enabled { p.selected } else { p.elevated }))
+        .hover(Color::srgb(p.hover))
+        .child(small(if enabled { "✓" } else { "+" }, p.accent))
+        .child(small(title, p.secondary))
         .on_press(move |s: &mut State| s.toggle_column(column))
 }
 
-fn search_field(state: &State, width: f32) -> El {
+fn search_field(p: &Palette, state: &State, width: f32) -> El {
     let search = text_input(&state.query, TextStyle::new(15.0, 400.0).lh(22.0))
         .key(SEARCH)
         .label("Search by process name or exact PID")
@@ -333,16 +433,16 @@ fn search_field(state: &State, width: f32) -> El {
             } else {
                 "Search by name or PID"
             },
-            Color::srgb(MUTED),
+            Color::srgb(p.muted),
         )
         .single_line()
         .grow(1.0)
         .shrink()
         .h(22.0)
         .px(12.0)
-        .color(Color::srgb(TEXT))
-        .selection_color(Color::srgb(SELECTED))
-        .caret_color(Color::srgb(ACCENT))
+        .color(Color::srgb(p.text))
+        .selection_color(Color::srgb(p.selected))
+        .caret_color(Color::srgb(p.accent))
         .no_focus_ring()
         .on_edit(|state: &mut State| &mut state.query)
         .on_input_change(filter)
@@ -359,54 +459,55 @@ fn search_field(state: &State, width: f32) -> El {
         .h(36.0)
         .center_y()
         .radius(8.0)
-        .fill(Color::srgb(SURFACE))
-        .border(1.0, Color::srgb(OUTLINE))
-        .focus_within_ring(2.0, -1.0, Color::srgb(ACCENT))
+        .fill(Color::srgb(p.surface))
+        .border(1.0, Color::srgb(p.outline))
+        .focus_within_ring(2.0, -1.0, Color::srgb(p.accent))
         .child(search)
-        .child(label(hint, MUTED).px(12.0))
+        .child(label(hint, p.muted).px(12.0))
 }
 
-fn toolbar(state: &State, width: f32) -> El {
+fn toolbar(p: &Palette, state: &State, width: f32) -> El {
     let mut tools = row()
         .w_full()
         .px(16.0)
         .h(56.0)
         .gap(12.0)
         .center_y()
-        .child(search_field(state, width))
-        .child(toggle(Parent, "Parent PID", state.show_parent))
-        .child(toggle(Path, "Full path", state.show_path))
+        .child(search_field(p, state, width))
+        .child(toggle(p, Parent, "Parent PID", state.show_parent))
+        .child(toggle(p, Path, "Full path", state.show_path))
         .child(row().grow(1.0));
     if let Some(capture) = &state.capture {
         tools = tools.child(label(
             format!("{} processes", capture.rows.len()),
-            SECONDARY,
+            p.secondary,
         ));
         if width >= 930.0 {
             let time = capture
                 .at
                 .duration_since(UNIX_EPOCH)
                 .map_or_else(|_| "—".into(), |d| duration(d.as_secs() % 86400));
-            tools = tools.child(small(format!("Updated {time} UTC"), MUTED));
+            tools = tools.child(small(format!("Updated {time} UTC"), p.muted));
         }
     }
     tools
 }
 
 pub fn window(state: &State, cx: &mut Cx<State>) -> El {
+    let p = palette(state.theme, cx.system_dark());
     let zoom = f32::from(state.font_size) / f32::from(DEFAULT_SIZE);
     cx.zoom(zoom);
     cx.titlebar_height(TITLE_HEIGHT * zoom);
     let (width, height) = cx.window_size();
     let inset = cx.titlebar_inset().max(80.0 / zoom);
-    cx.focus_ring(2.0, -2.0, Color::srgb(ACCENT));
+    cx.focus_ring(2.0, -2.0, Color::srgb(p.accent));
     cx.press_on_return();
     cx.web_focus();
     let mut root = col()
         .w_full()
         .h_full()
-        .fill(Color::srgb(WINDOW))
-        .child(titlebar(state, inset));
+        .fill(Color::srgb(p.window))
+        .child(titlebar(p, state, inset));
     let min_height = if state.selected.is_some() {
         390.0
     } else {
@@ -416,13 +517,13 @@ pub fn window(state: &State, cx: &mut Cx<State>) -> El {
         && height >= min_height
     {
         let detailed = width >= 1040.0 && height >= 510.0;
-        root = root.child(overview::summary(capture, detailed));
+        root = root.child(overview::summary(p, capture, detailed));
     }
     root = root
-        .child(toolbar(state, width))
-        .child(table::process_list(state, width));
+        .child(toolbar(p, state, width))
+        .child(table::process_list(p, state, width));
     if let Some(i) = state.selection_index() {
-        root = root.child(table::details(state, state.at(i)));
+        root = root.child(table::details(p, state, state.at(i)));
     }
     root
 }
@@ -451,21 +552,61 @@ mod tests {
     }
 
     #[test]
-    fn midnight_contrast() {
+    fn palette_contrast() {
         let light = |color| Color::srgb(color).luminance() + 0.05;
-        for bg in [
-            WINDOW, SURFACE, ALTERNATE, HEADER, ELEVATED, HOVER, SELECTED,
-        ] {
-            for fg in [
-                TEXT, SECONDARY, MUTED, ACCENT, HIGH, CRITICAL, WARNING, RUNNING,
+        let contrast = |a, b| light(a).max(light(b)) / light(a).min(light(b));
+        for p in [&MIDNIGHT, &LIGHT] {
+            for bg in [
+                p.window,
+                p.surface,
+                p.alternate,
+                p.header,
+                p.elevated,
+                p.hover,
+                p.selected,
             ] {
-                assert!(light(fg) / light(bg) >= 4.5, "{fg:x} on {bg:x}");
+                for fg in [
+                    p.text,
+                    p.secondary,
+                    p.muted,
+                    p.accent,
+                    p.high,
+                    p.critical,
+                    p.warning,
+                    p.running,
+                    p.ram,
+                ] {
+                    assert!(contrast(fg, bg) >= 4.5, "{fg:x} on {bg:x}");
+                }
             }
+            for fg in [p.accent, p.ram, p.warning, p.high, p.critical] {
+                assert!(contrast(fg, p.border) >= 3.0);
+            }
+            assert!(contrast(p.outline, p.hover) >= 3.0);
         }
-        for fg in [ACCENT, RAM, WARNING, HIGH, CRITICAL] {
-            assert!(light(fg) / light(BORDER) >= 3.0);
+    }
+
+    #[test]
+    fn theme_cycles_and_system_tracks_appearance() {
+        let mut s = State::new();
+        let mut tx = Tx::default();
+        let key = KeyEvent {
+            key: Key::Command('t'),
+            mods: Default::default(),
+        };
+        assert_eq!(s.theme, ColorScheme::Dark);
+        for theme in [ColorScheme::Light, ColorScheme::System, ColorScheme::Dark] {
+            assert!(shortcut(&mut s, &key, &mut tx));
+            assert_eq!(s.theme, theme);
+            assert_eq!(
+                palette(s.theme, false).window == LIGHT.window,
+                theme != ColorScheme::Dark
+            );
+            assert_eq!(
+                palette(s.theme, true).window == MIDNIGHT.window,
+                theme != ColorScheme::Light
+            );
         }
-        assert!(light(OUTLINE) / light(HOVER) >= 3.0);
     }
 
     fn capture(tick: u64) -> Capture {
