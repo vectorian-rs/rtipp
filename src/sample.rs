@@ -89,7 +89,20 @@ pub fn executables(ids: &[Identity]) -> Paths {
         .collect()
 }
 
+pub fn identities(c: &Capture) -> Vec<Identity> {
+    c.rows.iter().filter_map(Row::identity).collect()
+}
+
+type Candidates = HashMap<Identity, (usize, Vec<u8>)>;
+
+struct CachedName {
+    prefix: Vec<u8>,
+    name: Option<String>,
+    checked: Instant,
+}
+
 pub struct Sampler {
+    names: HashMap<Identity, CachedName>,
     system: System,
     network: Option<Counters>,
     last: Option<Instant>,
@@ -100,6 +113,7 @@ pub struct Sampler {
 impl Sampler {
     pub fn new() -> Self {
         Self {
+            names: HashMap::new(),
             system: System::new(),
             network: None,
             last: None,
@@ -108,7 +122,11 @@ impl Sampler {
         }
     }
 
-    pub fn capture(&mut self) -> Result<Capture, String> {
+    pub fn capture(
+        &mut self,
+        all: bool,
+        selected: &[Identity],
+    ) -> Result<(Capture, Paths), String> {
         // SAFETY: KERN_PROC_ALL returns an array of arm64 kinfo_proc records.
         let processes = unsafe {
             records::<Kinfo>(&mut [libc::CTL_KERN, libc::KERN_PROC, libc::KERN_PROC_ALL, 0])
@@ -168,15 +186,17 @@ impl Sampler {
         self.clock = clock;
         let mut ticks = HashMap::with_capacity(processes.len());
         let mut rows = Vec::with_capacity(processes.len());
+        let mut candidates = Candidates::new();
         for info in &processes {
             let pid = info.pid;
             let mut task = Task::default();
             let size = size_of::<Task>() as i32;
+            let (mut row, prefix);
             // SAFETY: integer-only buffers match the SDK layouts and byte counts below.
             if unsafe { proc_pidinfo(pid, PROC_PIDTASKALLINFO, 0, &raw mut task as _, size) }
                 == size
             {
-                let mut row = Row::new(
+                (row, prefix) = Row::new(
                     pid,
                     task.parent,
                     task.uid,
@@ -192,34 +212,101 @@ impl Sampler {
                     row.cpu = usage(&self.ticks, key, current, elapsed);
                     ticks.insert(key, current);
                 }
-                rows.push(row);
-                continue;
+            } else {
+                // The BSD snapshot still provides a start time when task access is denied.
+                (row, prefix) = Row::new(
+                    pid,
+                    info.parent,
+                    info.uid,
+                    &[],
+                    &info.comm,
+                    info.status as u32,
+                );
+                row.set_start(info.seconds as u64, info.micros as u64, now);
             }
-            // The BSD snapshot still provides a start time when task access is denied.
-            let mut row = Row::new(
-                pid,
-                info.parent,
-                info.uid,
-                &[],
-                &info.comm,
-                info.status as u32,
-            );
-            row.set_start(info.seconds as u64, info.micros as u64, now);
+            if let (Some(id), Some(prefix)) = (row.identity(), prefix) {
+                candidates.insert(id, (rows.len(), prefix));
+            }
             rows.push(row);
         }
         self.ticks = ticks;
         if rows.is_empty() {
             return Err("Cannot read processes".into());
         }
-        Ok(Capture {
+        let mut capture = Capture {
             at,
             overview,
             cpu,
             used,
             total,
             rows,
-        })
+        };
+        let paths = self.resolve_names(&mut capture, candidates, all, selected, executables);
+        Ok((capture, paths))
     }
+
+    fn resolve_names(
+        &mut self,
+        capture: &mut Capture,
+        candidates: Candidates,
+        all: bool,
+        selected: &[Identity],
+        lookup: impl FnOnce(&[Identity]) -> Paths,
+    ) -> Paths {
+        let now = Instant::now();
+        // shortcut: recheck same-prefix execs and failures after 30s, sooner for displayed paths.
+        self.names.retain(|id, cached| {
+            !all && !selected.contains(id)
+                && now.duration_since(cached.checked).as_secs() < 30
+                && candidates
+                    .get(id)
+                    .is_some_and(|(_, prefix)| *prefix == cached.prefix)
+        });
+        let ids = if all {
+            identities(capture)
+        } else {
+            let mut ids = selected.to_vec();
+            ids.extend(
+                candidates
+                    .keys()
+                    .filter(|id| !self.names.contains_key(id) && !selected.contains(id)),
+            );
+            ids
+        };
+        let mut paths = lookup(&ids);
+        for (id, (index, prefix)) in candidates {
+            let cached = self.names.entry(id).or_insert_with(|| {
+                let name = paths
+                    .get(&id)
+                    .and_then(|path| longer_basename(path, &prefix));
+                CachedName {
+                    prefix,
+                    name,
+                    checked: now,
+                }
+            });
+            if let Some(name) = &cached.name {
+                capture.rows[index].name.clone_from(name);
+            }
+        }
+        if all {
+            paths
+        } else {
+            selected
+                .iter()
+                .filter_map(|id| paths.remove_entry(id))
+                .collect()
+        }
+    }
+}
+
+fn longer_basename(path: &str, prefix: &[u8]) -> Option<String> {
+    let file = path.rsplit('/').next()?;
+    // A lossy path cannot prove that the original bytes match.
+    (file.len() > prefix.len()
+        && file.as_bytes().starts_with(prefix)
+        && !file.contains(char::REPLACEMENT_CHARACTER))
+    .then(|| file.to_owned())
 }
 
 fn usage(
@@ -233,6 +320,10 @@ fn usage(
 }
 
 impl Row {
+    fn identity(&self) -> Option<Identity> {
+        Some((self.pid, self.start?))
+    }
+
     fn set_start(&mut self, seconds: u64, micros: u64, now: u64) -> Option<u64> {
         if seconds == 0 || micros >= 1_000_000 {
             return None;
@@ -243,7 +334,14 @@ impl Row {
         self.start
     }
 
-    fn new(pid: i32, parent: u32, uid: u32, name: &[u8], comm: &[u8], status: u32) -> Self {
+    fn new(
+        pid: i32,
+        parent: u32,
+        uid: u32,
+        name: &[u8],
+        comm: &[u8],
+        status: u32,
+    ) -> (Self, Option<Vec<u8>>) {
         let bytes = if matches!(name.first(), None | Some(0)) {
             comm
         } else {
@@ -259,7 +357,8 @@ impl Row {
             5 => "Zombie",
             _ => "—",
         };
-        Self {
+        let prefix = (!name.is_empty() && name.len() + 1 >= bytes.len()).then(|| name.to_vec());
+        let row = Self {
             pid: pid as u32,
             parent,
             uid,
@@ -269,7 +368,8 @@ impl Row {
             runtime: None,
             rss: None,
             cpu: None,
-        }
+        };
+        (row, prefix)
     }
 }
 
@@ -439,7 +539,7 @@ mod tests {
 
     #[test]
     fn restricted_process() {
-        let row = Row::new(42, 1, 501, &[], b"example\0", 4);
+        let (row, _) = Row::new(42, 1, 501, &[], b"example\0", 4);
         assert_eq!(row.name, "example");
         assert_eq!(row.status, "Stopped");
         assert!(row.start.is_none() && row.runtime.is_none());
@@ -448,7 +548,7 @@ mod tests {
 
     #[test]
     fn bsd_only() {
-        let mut row = Row::new(42, 1, 501, &[], b"example", 2);
+        let (mut row, _) = Row::new(42, 1, 501, &[], b"example", 2);
         assert_eq!(row.status, "Runnable");
         assert_eq!(row.set_start(0, 0, 1), None);
         assert_eq!(row.set_start(1, 999_999, 2_000_000), Some(1_999_999));
@@ -458,6 +558,156 @@ mod tests {
         assert_eq!(row.runtime, None);
     }
 
+    #[test]
+    fn raw_boundaries_are_candidates_not_proof() {
+        let prefix = |name: &[u8], comm: &[u8]| Row::new(1, 0, 0, name, comm, 2).1;
+        assert_eq!(prefix(b"ordinary\0\0", &[b'x'; 16]), None);
+        assert_eq!(prefix(&[], &[0; 17]), None);
+        for size in [16, 17, 32] {
+            let mut buf = vec![b'a'; size];
+            buf[size - 2] = b' ';
+            buf[size - 1] = 0;
+            let raw = if size == 32 {
+                prefix(&buf, &[])
+            } else {
+                prefix(&[0; 32], &buf)
+            }
+            .unwrap();
+            assert_eq!(raw, &buf[..size - 1]);
+            let name = std::str::from_utf8(&raw).unwrap();
+            assert_eq!(longer_basename(name, &raw), None);
+            assert_eq!(
+                longer_basename("/Example/unrelated-longer-registered-name", &raw),
+                None
+            );
+            let full = format!("{name}worker");
+            assert_eq!(
+                longer_basename(&format!("/Example/{full}"), &raw),
+                Some(full)
+            );
+        }
+        let mut buf = [b'a'; 32];
+        buf[30..].copy_from_slice(&[0xc3, 0]);
+        let raw = prefix(&buf, &[]).unwrap();
+        let full = format!("{}é", "a".repeat(30));
+        assert_eq!(longer_basename(&full, &raw), Some(full));
+        assert_eq!(
+            longer_basename(&format!("{}猫", "a".repeat(30)), &raw),
+            None
+        );
+        assert_eq!(longer_basename("abc�", b"abc"), None);
+    }
+
+    const PREFIX: &str = "example-process-with-a-long-id-";
+
+    fn fixture(ids: &[Identity], prefix: &str) -> (Capture, Candidates) {
+        let mut rows = Vec::new();
+        let mut candidates = Candidates::new();
+        let buf = format!("{prefix}\0");
+        assert_eq!(buf.len(), 32);
+        for &(pid, start) in ids {
+            let (mut row, raw) = Row::new(pid as i32, 1, 501, buf.as_bytes(), &[], 2);
+            row.start = Some(start);
+            candidates.insert((pid, start), (rows.len(), raw.unwrap()));
+            rows.push(row);
+        }
+        (
+            Capture {
+                at: UNIX_EPOCH,
+                cpu: None,
+                used: 0,
+                total: 0,
+                rows,
+                overview: Overview::default(),
+            },
+            candidates,
+        )
+    }
+
+    #[test]
+    fn missing_start_excludes_even_boundary_names() {
+        let (mut c, _) = fixture(&[(42, 1)], PREFIX);
+        c.rows[0].start = None;
+        assert_eq!(c.rows[0].identity(), None);
+        assert!(identities(&c).is_empty());
+    }
+
+    #[test]
+    fn suffixes_drive_search_and_order_without_exposing_paths() {
+        let ids = [(42, 1), (43, 2)];
+        let (mut c, candidates) = fixture(&ids, PREFIX);
+        let paths = Sampler::new().resolve_names(&mut c, candidates, false, &[], |batch| {
+            assert_eq!(batch.len(), 2);
+            Paths::from([
+                (ids[0], format!("/Example/{PREFIX}Zulu")),
+                (ids[1], format!("/Example/{PREFIX}Alpha")),
+            ])
+        });
+        assert!(paths.is_empty());
+        let mut state = crate::State::new();
+        state.column = crate::Column::Name;
+        state.descending = false;
+        state.apply((0, Ok(c)));
+        assert_eq!(state.order, [1, 0]);
+        state.query.replace_text("ZULU");
+        state.reorder();
+        assert_eq!(state.order, [0]);
+    }
+
+    #[test]
+    fn cache_tracks_identity_prefix_and_expiry() {
+        let mut sampler = Sampler::new();
+        let id = (42, 1);
+        let run =
+            |s: &mut Sampler, id, prefix: &str, expected: &[Identity], suffix: Option<&str>| {
+                let (mut c, candidates) = fixture(&[id], prefix);
+                s.resolve_names(&mut c, candidates, false, &[], |batch| {
+                    assert_eq!(batch, expected);
+                    suffix
+                        .map(|x| Paths::from([(id, format!("/Example/{prefix}{x}"))]))
+                        .unwrap_or_default()
+                });
+                c.rows.remove(0).name
+            };
+        let full = format!("{PREFIX}one");
+        assert_eq!(run(&mut sampler, id, PREFIX, &[id], Some("one")), full);
+        assert_eq!(run(&mut sampler, id, PREFIX, &[], None), full);
+        sampler.names.get_mut(&id).unwrap().checked -= std::time::Duration::from_secs(31);
+        assert_eq!(
+            run(&mut sampler, id, PREFIX, &[id], Some("two")),
+            format!("{PREFIX}two")
+        );
+        let other = "b".repeat(31);
+        assert_eq!(run(&mut sampler, id, &other, &[id], None), other);
+        assert_eq!(run(&mut sampler, id, &other, &[], None), other);
+        let reused = (42, 2);
+        assert_eq!(run(&mut sampler, reused, &other, &[reused], None), other);
+        assert!(!sampler.names.contains_key(&id));
+        let (mut c, candidates) = fixture(&[], PREFIX);
+        sampler.resolve_names(&mut c, candidates, false, &[], executables);
+        assert!(sampler.names.is_empty());
+    }
+
+    #[test]
+    fn displayed_paths_refresh_names_in_one_batch() {
+        let ids = [(42, 1), (43, 2)];
+        let mut sampler = Sampler::new();
+        for all in [false, true] {
+            let (mut c, candidates) = fixture(&ids, PREFIX);
+            let suffix = if all { "new" } else { "old" };
+            let paths = sampler.resolve_names(&mut c, candidates, all, &ids[..1], |batch| {
+                assert_eq!(batch.len(), 2);
+                batch
+                    .iter()
+                    .map(|&id| (id, format!("/Example/{PREFIX}{suffix}")))
+                    .collect()
+            });
+            assert!(paths.contains_key(&ids[0]));
+            assert_eq!(paths.contains_key(&ids[1]), all);
+            assert!(c.rows.iter().all(|r| r.name.ends_with(suffix)));
+        }
+    }
+
     fn own(c: &Capture) -> &Row {
         c.rows.iter().find(|r| r.pid == std::process::id()).unwrap()
     }
@@ -465,7 +715,8 @@ mod tests {
     #[test]
     fn live() {
         let mut sampler = Sampler::new();
-        let first = sampler.capture().unwrap();
+        let (first, paths) = sampler.capture(false, &[]).unwrap();
+        assert!(paths.is_empty());
         assert!(first.cpu.is_none() && first.rows.iter().all(|r| r.cpu.is_none()));
         assert!(first.used > 0 && first.used <= first.total);
         assert!(first.overview.cores.iter().all(Option::is_none));
@@ -486,7 +737,8 @@ mod tests {
             1
         );
         std::thread::sleep(MINIMUM_CPU_UPDATE_INTERVAL * 2);
-        let next = sampler.capture().unwrap();
+        let (next, paths) = sampler.capture(true, &[]).unwrap();
+        assert!(paths.contains_key(&(row.pid, start)));
         assert!(next.at >= first.at && next.cpu.is_some());
         assert!(next.overview.cores.iter().any(Option::is_some));
         assert!(
@@ -496,7 +748,7 @@ mod tests {
         );
         let row = own(&next);
         assert!(row.cpu.is_some_and(|v| v >= 0.0 && v.is_finite()));
-        let resumed = Sampler::new().capture().unwrap();
+        let (resumed, _) = Sampler::new().capture(false, &[]).unwrap();
         assert!(resumed.cpu.is_none() && resumed.rows.iter().all(|r| r.cpu.is_none()));
     }
 }
