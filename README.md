@@ -14,7 +14,7 @@ mise run app
 
 If prompted, review [mise.toml](mise.toml) and run `mise trust` before retrying. The task checks formatting, runs tests and Clippy, builds the release, then signs, verifies and opens `target/rtipp.app`. Use `mise run check` to do everything except launch the app.
 
-Choose **Midnight** (default), **Pastel**, **Graphite** or **Paper** beside Pause. **System** follows macOS, switching between Midnight and Pastel. Press **⌘T** to cycle, or click the **Theme** button in narrow windows. The choice lasts until you quit.
+Choose **Midnight** (default), **Wheat**, **Graphite** or **Paper** beside Pause. **System** follows macOS, switching between Midnight and Wheat. Press **⌘T** to cycle, or click the **Theme** button in narrow windows. The choice lasts until you quit.
 
 ## Follow a process
 

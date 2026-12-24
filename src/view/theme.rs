@@ -3,7 +3,7 @@ use super::*;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Theme {
     Midnight,
-    Pastel,
+    Wheat,
     Graphite,
     Paper,
     System,
@@ -13,7 +13,7 @@ use Theme::*;
 
 const OPTIONS: [(Theme, &str); 5] = [
     (Midnight, "Midnight"),
-    (Pastel, "Pastel"),
+    (Wheat, "Wheat"),
     (Graphite, "Graphite"),
     (Paper, "Paper"),
     (System, "System"),
@@ -23,11 +23,11 @@ impl Theme {
     pub(super) fn palette(self, system_dark: bool) -> &'static Palette {
         match self {
             Midnight => &MIDNIGHT,
-            Pastel => &PASTEL,
+            Wheat => &WHEAT,
             Graphite => &GRAPHITE,
             Paper => &PAPER,
             System if system_dark => &MIDNIGHT,
-            System => &PASTEL,
+            System => &WHEAT,
         }
     }
 }
@@ -37,7 +37,7 @@ impl State {
         self.theme = theme;
         tx.set_color_scheme(match theme {
             Midnight | Graphite => ColorScheme::Dark,
-            Pastel | Paper => ColorScheme::Light,
+            Wheat | Paper => ColorScheme::Light,
             System => ColorScheme::System,
         });
     }
@@ -101,7 +101,6 @@ pub(super) fn switcher(p: &Palette, current: Theme, compact: bool) -> El {
 }
 
 pub(super) struct Palette {
-    pub(super) gradient: Option<[u32; 2]>,
     pub(super) window: u32,
     pub(super) surface: u32,
     pub(super) alternate: u32,
@@ -123,7 +122,6 @@ pub(super) struct Palette {
 }
 
 pub(super) const MIDNIGHT: Palette = Palette {
-    gradient: None,
     window: 0x171822,
     surface: 0x1e202c,
     alternate: 0x222431,
@@ -144,30 +142,28 @@ pub(super) const MIDNIGHT: Palette = Palette {
     critical: 0xf38ba8,
 };
 
-const PASTEL: Palette = Palette {
-    gradient: Some([0xe5eaff, 0xf9dbf2]),
-    window: 0xe8f0fe,
-    surface: 0xfdfaff,
-    alternate: 0xf4f6ff,
-    elevated: 0xece5ff,
-    header: 0xe6e6fc,
-    border: 0xc6c6e4,
-    outline: 0x72718b,
-    text: 0x191824,
-    secondary: 0x3f3c55,
-    muted: 0x55536e,
-    accent: 0x5330a4,
-    selected: 0xf4ceee,
-    hover: 0xeae2fc,
-    ram: 0x803184,
-    running: 0x1c624c,
-    warning: 0x784c00,
-    high: 0x983c13,
-    critical: 0xa71953,
+const WHEAT: Palette = Palette {
+    window: 0xf9efc8,
+    surface: 0xfffbee,
+    alternate: 0xfcf5dc,
+    elevated: 0xf6e8b6,
+    header: 0xf4e5ac,
+    border: 0xd8c99a,
+    outline: 0x887451,
+    text: 0x302a21,
+    secondary: 0x4c4233,
+    muted: 0x65583f,
+    accent: 0x9b400e,
+    selected: 0xffdeb0,
+    hover: 0xfbecc2,
+    ram: 0x6e5727,
+    running: 0x465b34,
+    warning: 0x795508,
+    high: 0xa43a0d,
+    critical: 0x982c23,
 };
 
 const GRAPHITE: Palette = Palette {
-    gradient: None,
     window: 0x121416,
     surface: 0x171a1d,
     alternate: 0x1b1e21,
@@ -189,7 +185,6 @@ const GRAPHITE: Palette = Palette {
 };
 
 const PAPER: Palette = Palette {
-    gradient: None,
     window: 0xfafaf9,
     surface: 0xffffff,
     alternate: 0xf7f7f6,
@@ -217,7 +212,7 @@ mod tests {
     fn palette_contrast() {
         let light = |color| Color::srgb(color).luminance() + 0.05;
         let contrast = |a, b| light(a).max(light(b)) / light(a).min(light(b));
-        for p in [&MIDNIGHT, &PASTEL, &GRAPHITE, &PAPER] {
+        for p in [&MIDNIGHT, &WHEAT, &GRAPHITE, &PAPER] {
             for bg in [
                 p.window,
                 p.surface,
@@ -226,10 +221,7 @@ mod tests {
                 p.elevated,
                 p.hover,
                 p.selected,
-            ]
-            .into_iter()
-            .chain(p.gradient.into_iter().flatten())
-            {
+            ] {
                 for fg in [
                     p.text,
                     p.secondary,
@@ -260,13 +252,13 @@ mod tests {
             mods: Default::default(),
         };
         assert_eq!(s.theme, Midnight);
-        for theme in [Pastel, Graphite, Paper, System, Midnight] {
+        for theme in [Wheat, Graphite, Paper, System, Midnight] {
             assert!(shortcut(&mut s, &key, &mut tx));
             assert_eq!(s.theme, theme);
             let light = theme.palette(false).window;
             let dark = theme.palette(true).window;
             if theme == System {
-                assert_eq!((light, dark), (PASTEL.window, MIDNIGHT.window));
+                assert_eq!((light, dark), (WHEAT.window, MIDNIGHT.window));
             } else {
                 assert_eq!(light, dark);
             }
