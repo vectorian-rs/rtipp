@@ -1,6 +1,9 @@
 mod overview;
 mod table;
 mod theme;
+mod tree;
+
+pub(crate) use tree::Tree;
 
 #[cfg(test)]
 use theme::MIDNIGHT;
@@ -68,6 +71,7 @@ impl State {
                 Parent if !self.show_parent => return None,
                 Path if !self.show_path => return None,
                 Name if self.metric == "Network" => ("Process · CPU & RAM", 168.0, 50.0),
+                Name if !self.tree.visible.is_empty() => ("Process", 184.0, 50.0),
                 Name => ("Process", 74.0, 50.0),
                 Pid => ("PID", 46.0, 10.0),
                 Parent => ("PPID", 58.0, 6.0),
@@ -174,6 +178,11 @@ impl State {
                     .is_some_and(|start| self.pins.contains(&(rows[i].pid, start)))
             });
         }
+        self.tree.visible.clear();
+        if self.tree.enabled && self.metric == "CPU" && query.is_empty() {
+            self.tree
+                .flatten(rows, &mut self.order, &self.pins, self.selected);
+        }
         if self.selected.is_some() && self.selection_index().is_none() {
             self.select(None);
         }
@@ -187,7 +196,10 @@ impl State {
     }
 
     fn selection_index(&self) -> Option<usize> {
-        let id = self.selected?;
+        self.index_of(self.selected?)
+    }
+
+    fn index_of(&self, id: (u32, Option<u64>)) -> Option<usize> {
         self.order.iter().position(|&i| {
             let r = &self.capture.as_ref().unwrap().rows[i];
             (r.pid, r.start) == id
@@ -207,7 +219,13 @@ impl State {
 
 fn filter(s: &mut State, tx: &mut Tx) {
     s.reorder();
-    tx.scroll_to_instant(TABLE, 0.0, 0.0);
+    if let Some((pid, _)) = s.selected
+        && !s.tree.visible.is_empty()
+    {
+        tx.scroll_into_view(format!("pid-{pid}"));
+    } else {
+        tx.scroll_to_instant(TABLE, 0.0, 0.0);
+    }
 }
 
 pub fn shortcut(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
@@ -247,6 +265,22 @@ fn navigate(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     let i = match event.key {
         Key::Up => s.selection_index().map_or(last, |i| i.saturating_sub(1)),
         Key::Down => s.selection_index().map_or(0, |i| (i + 1).min(last)),
+        Key::Left | Key::Right if !s.tree.visible.is_empty() => {
+            let Some(i) = s.selection_index() else {
+                return false;
+            };
+            let node = &s.tree.visible[i];
+            match (&event.key, node.expanded) {
+                (Key::Left, Some(true)) | (Key::Right, Some(false)) => {
+                    tx.instant();
+                    s.toggle_branch(i);
+                    i
+                }
+                (Key::Right, Some(true)) => i + 1,
+                (Key::Left, _) => node.parent.unwrap_or(i),
+                _ => i,
+            }
+        }
         _ => return false,
     };
     let r = s.at(i);
@@ -409,15 +443,12 @@ fn small(value: impl Into<String>, color: u32) -> El {
         .color(Color::srgb(color))
 }
 
-fn toggle(p: &Palette, column: Column, title: &'static str, enabled: bool) -> El {
+fn toggle(p: &Palette, title: &'static str, label: &str, enabled: bool) -> El {
     row()
         .key(format!("show-{title}"))
         .role("button")
         .focusable(true)
-        .label(format!(
-            "{} {title} column",
-            if enabled { "Hide" } else { "Show" }
-        ))
+        .label(format!("{} {label}", if enabled { "Hide" } else { "Show" }))
         .h(30.0)
         .px(9.0)
         .center()
@@ -427,7 +458,6 @@ fn toggle(p: &Palette, column: Column, title: &'static str, enabled: bool) -> El
         .hover(Color::srgb(p.hover))
         .child(small(if enabled { "✓" } else { "+" }, p.accent))
         .child(small(title, p.secondary))
-        .on_press(move |s: &mut State| s.toggle_column(column))
 }
 
 fn search_field(p: &Palette, state: &State, width: f32) -> El {
@@ -480,16 +510,40 @@ fn toolbar(p: &Palette, state: &State, width: f32) -> El {
         .h(56.0)
         .gap(12.0)
         .center_y()
-        .child(search_field(p, state, width))
-        .child(toggle(p, Parent, "Parent PID", state.show_parent))
-        .child(toggle(p, Path, "Full path", state.show_path))
+        .child(search_field(p, state, width));
+    if state.metric == "CPU" {
+        tools = tools.child(
+            toggle(p, "Tree", "process tree", state.tree.enabled).on_press(
+                |s: &mut State, tx: &mut Tx| {
+                    tx.instant();
+                    s.tree.enabled = !s.tree.enabled;
+                    s.reorder();
+                    if let Some((pid, _)) = s.selected {
+                        tx.scroll_into_view(format!("pid-{pid}"));
+                    }
+                    tx.focus(TABLE, true);
+                },
+            ),
+        );
+    }
+    tools = tools
+        .child(
+            toggle(p, "Parent PID", "Parent PID column", state.show_parent)
+                .on_press(|s: &mut State| s.toggle_column(Parent)),
+        )
+        .child(
+            toggle(p, "Full path", "Full path column", state.show_path)
+                .on_press(|s: &mut State| s.toggle_column(Path)),
+        )
         .child(row().grow(1.0));
-    if let Some(capture) = &state.capture {
+    if let Some(capture) = &state.capture
+        && (state.metric != "CPU" || width >= 680.0)
+    {
         tools = tools.child(label(
             format!("{} processes", capture.rows.len()),
             p.secondary,
         ));
-        if width >= 930.0 {
+        if width >= 930.0 && (state.metric != "CPU" || width >= 1010.0) {
             let time = capture
                 .at
                 .duration_since(UNIX_EPOCH)
@@ -612,6 +666,165 @@ mod tests {
         let mut s = State::new();
         s.apply((0, Ok(capture(0))));
         s
+    }
+
+    fn family() -> State {
+        let mut c = capture(0);
+        c.rows[1].parent = 320;
+        c.rows[2].parent = 321;
+        c.rows[3].parent = 320;
+        let mut s = State::new();
+        s.apply((0, Ok(c)));
+        s
+    }
+
+    #[test]
+    fn tree_sorts_siblings_and_detaches_pins() {
+        let mut s = family();
+        s.tree.enabled = true;
+        let rows = &mut s.capture.as_mut().unwrap().rows;
+        rows[0].parent = 321;
+        rows[1].parent = 1;
+        rows[3].parent = 321;
+        s.reorder();
+        assert_eq!(s.order, [1, 2, 3, 0]);
+        s.capture.as_mut().unwrap().rows[3].cpu = Some(0.0);
+        s.sort(Cpu);
+        assert_eq!(s.order, [1, 3, 2, 0]);
+        s.sort(Name);
+        assert_eq!(s.order, [1, 2, 3, 0]);
+        s.sort(Name);
+        assert_eq!(s.order, [1, 0, 3, 2]);
+        s.toggle_branch(0);
+        s.toggle_pin((322, 123));
+        s.toggle_pin((320, 123));
+        assert_eq!(s.order, [0, 2, 1]);
+        assert!(s.tree.visible.iter().all(|n| n.depth == 0));
+        s.toggle_branch(2);
+        assert_eq!(s.order, [0, 2, 1, 3]);
+    }
+
+    #[test]
+    fn tree_refresh_and_search_reveal_the_selected_branch() {
+        let mut s = family();
+        s.tree.enabled = true;
+        s.reorder();
+        s.toggle_branch(0);
+        let mut next = family().capture.unwrap();
+        next.rows.reverse();
+        s.apply((0, Ok(next)));
+        assert_eq!(s.order, [3]);
+        s.query.replace_text("Café");
+        s.reorder();
+        assert_eq!(s.order, [1]);
+        assert!(s.tree.visible.is_empty());
+        s.select(Some((322, Some(123))));
+        s.query.replace_text("");
+        filter(&mut s, &mut Tx::default());
+        assert_eq!(s.order, [3, 0, 2, 1]);
+        assert_eq!(s.selection_index(), Some(3));
+        let mut next = family().capture.unwrap();
+        next.rows[2].parent = 323;
+        s.apply((0, Ok(next)));
+        assert_eq!(s.order, [0, 3, 2, 1]);
+        assert_eq!(s.selection_index(), Some(2));
+        assert_eq!(s.tree.visible[2].parent, Some(1));
+    }
+
+    #[test]
+    fn tree_forgets_unknown_and_reused_identities() {
+        let mut s = family();
+        s.tree.enabled = true;
+        s.reorder();
+        s.toggle_branch(2);
+        assert_eq!(s.order, [0, 3, 1]);
+        s.toggle_branch(0);
+        let mut next = family().capture.unwrap();
+        next.rows[0].start = Some(122);
+        s.apply((0, Ok(next)));
+        assert_eq!(s.order, [0, 3, 1, 2]);
+    }
+
+    #[test]
+    fn tree_detaches_cycles_orphans_self_and_newer_parents() {
+        let mut s = family();
+        s.tree.enabled = true;
+        let rows = &mut s.capture.as_mut().unwrap().rows;
+        rows[0].parent = 322;
+        s.reorder();
+        assert_eq!(s.order, [2, 1, 0, 3]);
+        assert_eq!(
+            s.tree.visible.iter().map(|n| n.depth).collect::<Vec<_>>(),
+            [0, 0, 0, 1]
+        );
+        let rows = &mut s.capture.as_mut().unwrap().rows;
+        rows[0].parent = 320;
+        rows[1].parent = 998;
+        rows[2].parent = 999;
+        rows[3].start = Some(122);
+        s.reorder();
+        assert_eq!(s.order, [2, 3, 1, 0]);
+        assert!(s.tree.visible.iter().all(|n| n.parent.is_none()));
+    }
+
+    #[test]
+    fn tree_keys_and_disclosures() {
+        let mut rt =
+            rune::Runtime::new(family(), window, (1160.0, 740.0), rune::Env::new(true, 1.0));
+        rt.frame(0.0);
+        let click = |rt: &mut rune::Runtime<State>, key: &str| {
+            let [x, y, w, h] = rt
+                .elements()
+                .into_iter()
+                .find(|e| e.key.as_deref() == Some(key))
+                .unwrap()
+                .rect;
+            rt.pointer_down(x + w / 2., y + h / 2.);
+            rt.pointer_up(x + w / 2., y + h / 2.);
+            rt.frame(1. / 60.);
+        };
+        assert_eq!(rt.state.order, [2, 3, 1, 0]);
+        click(&mut rt, SEARCH);
+        for key in [Key::Tab, Key::Enter] {
+            rt.key(KeyEvent {
+                key,
+                mods: Default::default(),
+            });
+            rt.frame(1. / 60.);
+        }
+        assert_eq!(rt.state.order, [0, 3, 1, 2]);
+        for (key, pid, len) in [
+            (Key::Down, 320, 4),
+            (Key::Left, 320, 1),
+            (Key::Right, 320, 4),
+            (Key::Right, 323, 4),
+            (Key::Left, 320, 4),
+            (Key::Down, 323, 4),
+            (Key::Down, 321, 4),
+            (Key::Right, 322, 4),
+        ] {
+            rt.key(KeyEvent {
+                key,
+                mods: Default::default(),
+            });
+            rt.frame(1. / 60.);
+            assert_eq!(rt.state.selected.unwrap().0, pid);
+            assert_eq!(rt.state.order.len(), len);
+        }
+        rt.settle_all();
+        rt.frame(0.0);
+        click(&mut rt, "branch-320");
+        assert_eq!(rt.state.selected, Some((320, Some(123))));
+        assert_eq!(rt.state.order, [0]);
+        click(&mut rt, "selector-Memory");
+        assert!(
+            !rt.elements()
+                .iter()
+                .any(|e| e.key.as_deref() == Some("show-Tree"))
+        );
+        assert_eq!(rt.state.order.len(), 4);
+        click(&mut rt, "selector-CPU");
+        assert_eq!(rt.state.order, [0]);
     }
 
     #[test]

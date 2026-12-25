@@ -239,6 +239,35 @@ fn process(p: &Palette, s: &State, i: usize) -> El {
             &value
         });
         let mut slot = cell(column, width, growth).h(HEIGHT - 2.0);
+        if column == Name
+            && let Some(node) = s.tree.visible.get(i)
+        {
+            description.push_str(&format!(", level {}", node.depth + 1));
+            let mut arrow = row().w(24.0).h(28.0).center();
+            if let Some(open) = node.expanded {
+                description.push_str(if open { ", expanded" } else { ", collapsed" });
+                let action = if open { "Collapse" } else { "Expand" };
+                arrow = arrow
+                    .key(format!("branch-{}", r.pid))
+                    .role("button")
+                    .label(format!("{action} {}", r.name))
+                    .hover(Color::srgb(p.hover))
+                    .child(label(if open { "▾" } else { "▸" }, p.accent))
+                    .on_press(move |s: &mut State, tx: &mut Tx| {
+                        if let Some(index) = s.index_of(id)
+                            && s.tree
+                                .visible
+                                .get(index)
+                                .is_some_and(|n| n.expanded == Some(open))
+                        {
+                            tx.instant();
+                            s.toggle_branch(index);
+                            tx.focus(TABLE, false);
+                        }
+                    });
+            }
+            slot = slot.pl(node.depth.min(7) as f32 * 14.0).child(arrow);
+        }
         let mut content = match column {
             Path => small(value, p.secondary),
             Name if pinned => label(format!("★ {value}"), p.accent),
