@@ -150,6 +150,7 @@ pub struct Sampler {
     network: Option<Counters>,
     last: Option<Instant>,
     ticks: HashMap<Identity, u64>,
+    next_ticks: HashMap<Identity, u64>,
     clock: u64,
 }
 
@@ -163,6 +164,7 @@ impl Sampler {
             network: None,
             last: None,
             ticks: HashMap::new(),
+            next_ticks: HashMap::new(),
             clock: 0,
         }
     }
@@ -232,7 +234,8 @@ impl Sampler {
             0
         };
         self.clock = clock;
-        let mut ticks = HashMap::with_capacity(processes.len());
+        self.next_ticks.clear();
+        self.next_ticks.reserve(processes.len());
         let mut rows = Vec::with_capacity(processes.len());
         for info in processes {
             let pid = info.pid;
@@ -250,7 +253,7 @@ impl Sampler {
                     // pti_total already includes live threads.
                     let current = task.user + task.system;
                     row.cpu = usage(&self.ticks, key, current, elapsed);
-                    ticks.insert(key, current);
+                    self.next_ticks.insert(key, current);
                 }
                 row.set_name(&task.name, &task.comm, &mut self.candidates, rows.len());
             } else {
@@ -261,7 +264,7 @@ impl Sampler {
             }
             rows.push(row);
         }
-        self.ticks = ticks;
+        std::mem::swap(&mut self.ticks, &mut self.next_ticks);
         if rows.is_empty() {
             return Err("Cannot read processes".into());
         }
@@ -820,7 +823,11 @@ mod tests {
             1
         );
         std::thread::sleep(MINIMUM_CPU_UPDATE_INTERVAL * 2);
+        let capacity = sampler.ticks.capacity();
+        sampler.next_ticks.insert((u32::MAX, 1), 0);
         let (next, paths) = sampler.capture(true, &[]).unwrap();
+        assert_eq!(sampler.next_ticks.capacity(), capacity);
+        assert!(!sampler.ticks.contains_key(&(u32::MAX, 1)));
         assert!(paths.contains_key(&(row.pid, start)));
         assert!(next.at >= first.at && next.cpu.is_some());
         assert!(next.overview.cores.iter().any(Option::is_some));
