@@ -47,6 +47,8 @@ pub struct Row {
     pub name: String,
     pub status: &'static str,
     pub cpu: Option<f32>,
+    pub cpu_time: Option<u64>, // Cumulative user + system nanoseconds.
+    pub threads: Option<u32>,
     pub rss: Option<u64>,
     pub runtime: Option<u64>,
 }
@@ -116,6 +118,7 @@ pub struct Sampler {
     last: Option<Instant>,
     ticks: HashMap<Identity, u64>,
     clock: u64,
+    timebase: Option<(u32, u32)>,
 }
 
 impl Sampler {
@@ -128,6 +131,7 @@ impl Sampler {
             last: None,
             ticks: HashMap::new(),
             clock: 0,
+            timebase: timebase(),
         }
     }
 
@@ -201,13 +205,8 @@ impl Sampler {
             let mut row;
             if let Some(task) = task_info(pid) {
                 let bsd = task.pbsd;
-                let info = task.ptinfo;
                 row = Row::new(pid, bsd.pbi_ppid, bsd.pbi_uid, bsd.pbi_status);
-                row.rss = Some(info.pti_resident_size);
-                if let Some(start) = row.set_start(bsd.pbi_start_tvsec, bsd.pbi_start_tvusec, now)
-                    && let Some(current) = info.pti_total_user.checked_add(info.pti_total_system)
-                {
-                    let key = (row.pid, start);
+                if let Some((key, current)) = row.read_task(&task, now, self.timebase) {
                     row.cpu = usage(&self.ticks, key, current, elapsed);
                     ticks.insert(key, current);
                 }
@@ -305,6 +304,14 @@ fn longer_basename(path: &str, prefix: &[u8]) -> Option<Box<str>> {
     .then(|| file.into())
 }
 
+#[allow(deprecated)]
+fn timebase() -> Option<(u32, u32)> {
+    let mut base = libc::mach_timebase_info { numer: 0, denom: 0 };
+    // SAFETY: the SDK writes one timebase record.
+    let result = unsafe { libc::mach_timebase_info(&mut base) };
+    (result == 0 && base.numer != 0 && base.denom != 0).then_some((base.numer, base.denom))
+}
+
 fn usage(
     previous: &HashMap<Identity, u64>,
     key: Identity,
@@ -316,6 +323,25 @@ fn usage(
 }
 
 impl Row {
+    fn read_task(
+        &mut self,
+        task: &Task,
+        now: u64,
+        timebase: Option<(u32, u32)>,
+    ) -> Option<(Identity, u64)> {
+        let info = &task.ptinfo;
+        self.rss = Some(info.pti_resident_size);
+        let start = self.set_start(task.pbsd.pbi_start_tvsec, task.pbsd.pbi_start_tvusec, now)?;
+        self.threads = info.pti_threadnum.try_into().ok();
+        // pti_total already includes live threads.
+        let ticks = info.pti_total_user.checked_add(info.pti_total_system)?;
+        self.cpu_time = timebase.and_then(|(numer, denom)| {
+            let ns = u128::from(ticks) * u128::from(numer) / u128::from(denom);
+            ns.try_into().ok()
+        });
+        Some(((self.pid, start), ticks))
+    }
+
     fn identity(&self) -> Option<Identity> {
         Some((self.pid, self.start?))
     }
@@ -490,6 +516,32 @@ const _: () = {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn task_time_includes_live_threads_once() {
+        // SAFETY: both SDK records contain only integers and arrays of integers.
+        let mut task: Task = unsafe { std::mem::zeroed() };
+        let read = |task: &Task, base| {
+            let mut row = Row::default();
+            row.read_task(task, 5_000_000, base);
+            (row.cpu_time, row.threads)
+        };
+        let base = Some((125, 3));
+        assert_eq!(read(&task, base), (None, None));
+        task.pbsd.pbi_start_tvsec = 1;
+        assert_eq!(read(&task, base), (Some(0), Some(0)));
+        task.ptinfo.pti_total_user = 5;
+        task.ptinfo.pti_total_system = 2;
+        task.ptinfo.pti_threads_user = 4;
+        task.ptinfo.pti_threadnum = 3;
+        assert_eq!(read(&task, base), (Some(291), Some(3)));
+        assert_eq!(read(&task, None), (None, Some(3)));
+        task.ptinfo.pti_threadnum = -1;
+        task.ptinfo.pti_total_user = u64::MAX;
+        assert_eq!(read(&task, base), (None, None));
+        task.ptinfo.pti_total_system = 0;
+        assert_eq!(read(&task, base), (None, None));
+    }
 
     #[test]
     fn deltas_require_the_same_process() {
@@ -725,6 +777,7 @@ mod tests {
         assert!(first.overview.rates.is_none());
         let row = own(&first);
         assert!(row.start.is_some() && row.runtime.is_some() && row.rss.is_some_and(|v| v > 0));
+        assert!(row.cpu_time.is_some() && row.threads.is_some_and(|n| n > 0));
         assert!(!row.name.is_empty() && !row.status.is_empty());
         assert_eq!(row.uid, unsafe { libc::geteuid() });
         assert_eq!(row.parent, unsafe { libc::getppid() } as u32);
@@ -750,6 +803,7 @@ mod tests {
         );
         let row = own(&next);
         assert!(row.cpu.is_some_and(|v| v >= 0.0 && v.is_finite()));
+        assert!(row.cpu_time >= own(&first).cpu_time);
         let (resumed, _) = Sampler::new().capture(false, &[]).unwrap();
         assert!(resumed.cpu.is_none() && resumed.rows.iter().all(|r| r.cpu.is_none()));
     }
