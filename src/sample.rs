@@ -37,13 +37,41 @@ fn storage() -> Option<(u64, u64)> {
     (total > 0 && available <= total).then_some((total, available))
 }
 
+pub enum ProcessName {
+    Inline { bytes: [u8; 32], len: u8 },
+    Long(Box<str>),
+}
+
+impl From<&str> for ProcessName {
+    fn from(name: &str) -> Self {
+        let mut bytes = [0; 32];
+        if name.len() > bytes.len() {
+            return Self::Long(name.into());
+        }
+        bytes[..name.len()].copy_from_slice(name.as_bytes());
+        Self::Inline {
+            bytes,
+            len: name.len() as u8,
+        }
+    }
+}
+
+impl ProcessName {
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Inline { bytes, len } => std::str::from_utf8(&bytes[..*len as usize]).unwrap(),
+            Self::Long(name) => name,
+        }
+    }
+}
+
 pub struct Row {
     pub pid: u32,
     pub parent: u32,
     pub uid: u32,
-    pub start: Option<u64>, // Unix microseconds, also used for selection identity.
-    pub name: String,
-    pub status: &'static str,
+    pub start: Option<std::num::NonZeroU64>, // Unix microseconds, also used for selection identity.
+    pub name: ProcessName,
+    pub status: u32,
     pub cpu: Option<f32>,
     pub rss: Option<u64>,
     pub runtime: Option<u64>,
@@ -51,42 +79,51 @@ pub struct Row {
 
 pub type Identity = (u32, u64);
 
-pub type Paths = HashMap<Identity, String>;
+pub type Paths = HashMap<Identity, Box<str>>;
 
-pub fn executables(ids: &[Identity]) -> Paths {
-    let mut paths = Paths::new();
-    let mut path = [0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
-    for &(pid, start) in ids {
-        // SAFETY: proc_pidpath writes at most the supplied buffer size.
-        let n =
-            unsafe { libc::proc_pidpath(pid as i32, path.as_mut_ptr().cast(), path.len() as u32) };
-        if n > 0
-            && let Some(bytes) = path.get(..n as usize)
-        {
-            paths.insert((pid, start), String::from_utf8_lossy(bytes).into_owned());
+impl Sampler {
+    pub fn executables(&mut self, ids: &[Identity]) -> Paths {
+        let mut paths = Paths::with_capacity(ids.len());
+        let mut path = [0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+        for &(pid, start) in ids {
+            // SAFETY: proc_pidpath writes at most the supplied buffer size.
+            let n = unsafe {
+                libc::proc_pidpath(pid as i32, path.as_mut_ptr().cast(), path.len() as u32)
+            };
+            if n > 0
+                && let Some(bytes) = path.get(..n as usize)
+            {
+                paths.insert((pid, start), String::from_utf8_lossy(bytes).into());
+            }
         }
-    }
-    if paths.is_empty() {
-        return paths;
-    }
-    // Verify identities after lookup, in one snapshot even for the full column.
-    let (kind, pid) = if let [id] = ids {
-        (libc::KERN_PROC_PID, id.0 as i32)
-    } else {
-        (libc::KERN_PROC_ALL, 0)
-    };
-    // SAFETY: both queries return arm64 kinfo_proc records.
-    let infos = unsafe { records::<Kinfo>(&mut [libc::CTL_KERN, libc::KERN_PROC, kind, pid]) };
-    infos
-        .unwrap_or_default()
-        .into_iter()
-        .filter_map(|info| {
+        if paths.is_empty() {
+            return paths;
+        }
+        // Verify identities after lookup, in one snapshot even for the full column.
+        let (kind, pid) = if let [id] = ids {
+            (libc::KERN_PROC_PID, id.0 as i32)
+        } else {
+            (libc::KERN_PROC_ALL, 0)
+        };
+        // SAFETY: both queries return arm64 kinfo_proc records.
+        let infos = unsafe {
+            records(
+                &mut [libc::CTL_KERN, libc::KERN_PROC, kind, pid],
+                &mut self.processes,
+            )
+        };
+        let Some(infos) = infos else {
+            return Paths::new();
+        };
+        let mut verified = Paths::with_capacity(paths.len());
+        verified.extend(infos.iter().filter_map(|info| {
             let start = (info.seconds as u64)
                 .checked_mul(1_000_000)?
                 .checked_add(info.micros as u64)?;
             paths.remove_entry(&(info.pid as u32, start))
-        })
-        .collect()
+        }));
+        verified
+    }
 }
 
 pub fn identities(c: &Capture) -> Vec<Identity> {
@@ -107,24 +144,28 @@ struct CachedName {
 }
 
 pub struct Sampler {
+    processes: Vec<Kinfo>,
     candidates: Candidates,
     names: HashMap<Identity, CachedName>,
     system: System,
     network: Option<Counters>,
     last: Option<Instant>,
     ticks: HashMap<Identity, u64>,
+    next_ticks: HashMap<Identity, u64>,
     clock: u64,
 }
 
 impl Sampler {
     pub fn new() -> Self {
         Self {
+            processes: Vec::new(),
             candidates: Candidates::new(),
             names: HashMap::new(),
             system: System::new(),
             network: None,
             last: None,
             ticks: HashMap::new(),
+            next_ticks: HashMap::new(),
             clock: 0,
         }
     }
@@ -136,7 +177,10 @@ impl Sampler {
     ) -> Result<(Capture, Paths), String> {
         // SAFETY: KERN_PROC_ALL returns an array of arm64 kinfo_proc records.
         let processes = unsafe {
-            records::<Kinfo>(&mut [libc::CTL_KERN, libc::KERN_PROC, libc::KERN_PROC_ALL, 0])
+            records(
+                &mut [libc::CTL_KERN, libc::KERN_PROC, libc::KERN_PROC_ALL, 0],
+                &mut self.processes,
+            )
         }
         .ok_or("Cannot list processes")?;
         self.system
@@ -191,9 +235,10 @@ impl Sampler {
             0
         };
         self.clock = clock;
-        let mut ticks = HashMap::with_capacity(processes.len());
+        self.next_ticks.clear();
+        self.next_ticks.reserve(processes.len());
         let mut rows = Vec::with_capacity(processes.len());
-        for info in &processes {
+        for info in processes {
             let pid = info.pid;
             let mut task = Task::default();
             let size = size_of::<Task>() as i32;
@@ -209,7 +254,7 @@ impl Sampler {
                     // pti_total already includes live threads.
                     let current = task.user + task.system;
                     row.cpu = usage(&self.ticks, key, current, elapsed);
-                    ticks.insert(key, current);
+                    self.next_ticks.insert(key, current);
                 }
                 row.set_name(&task.name, &task.comm, &mut self.candidates, rows.len());
             } else {
@@ -220,7 +265,7 @@ impl Sampler {
             }
             rows.push(row);
         }
-        self.ticks = ticks;
+        std::mem::swap(&mut self.ticks, &mut self.next_ticks);
         if rows.is_empty() {
             return Err("Cannot read processes".into());
         }
@@ -232,7 +277,7 @@ impl Sampler {
             total,
             rows,
         };
-        let paths = self.resolve_names(&mut capture, all, selected, executables);
+        let paths = self.resolve_names(&mut capture, all, selected, Self::executables);
         Ok((capture, paths))
     }
 
@@ -241,7 +286,7 @@ impl Sampler {
         capture: &mut Capture,
         all: bool,
         selected: &[Identity],
-        lookup: impl FnOnce(&[Identity]) -> Paths,
+        lookup: impl FnOnce(&mut Self, &[Identity]) -> Paths,
     ) -> Paths {
         let now = Instant::now();
         let candidates = &mut self.candidates;
@@ -264,8 +309,8 @@ impl Sampler {
             );
             ids
         };
-        let mut paths = lookup(&ids);
-        for (id, (index, prefix)) in candidates.drain() {
+        let mut paths = lookup(self, &ids);
+        for (id, (index, prefix)) in self.candidates.drain() {
             let raw = before_nul(&prefix);
             let cached = self.names.entry(id).or_insert_with(|| {
                 let name = paths.get(&id).and_then(|path| longer_basename(path, raw));
@@ -276,8 +321,8 @@ impl Sampler {
                 }
             });
             capture.rows[index].name = match &cached.name {
-                Some(name) => name.to_string(),
-                None => String::from_utf8_lossy(raw).into_owned(),
+                Some(name) => name.as_ref().into(),
+                None => String::from_utf8_lossy(raw).as_ref().into(),
             };
         }
         if all {
@@ -311,8 +356,12 @@ fn usage(
 }
 
 impl Row {
+    pub fn start(&self) -> Option<u64> {
+        self.start.map(std::num::NonZeroU64::get)
+    }
+
     fn identity(&self) -> Option<Identity> {
-        Some((self.pid, self.start?))
+        Some((self.pid, self.start()?))
     }
 
     fn set_start(&mut self, seconds: u64, micros: u64, now: u64) -> Option<u64> {
@@ -320,9 +369,9 @@ impl Row {
             return None;
         }
         let start = seconds.checked_mul(1_000_000)?.checked_add(micros)?;
-        self.start = Some(start);
+        self.start = std::num::NonZeroU64::new(start);
         self.runtime = now.checked_sub(start).map(|us| us / 1_000_000);
-        self.start
+        self.start()
     }
 
     fn set_name(&mut self, name: &[u8], comm: &[u8], candidates: &mut Candidates, index: usize) {
@@ -341,12 +390,12 @@ impl Row {
             prefix[..raw.len()].copy_from_slice(raw);
             candidates.insert(id, (index, prefix));
         } else {
-            self.name = String::from_utf8_lossy(raw).into_owned();
+            self.name = String::from_utf8_lossy(raw).as_ref().into();
         }
     }
 
-    fn new(pid: i32, parent: u32, uid: u32, status: u32) -> Self {
-        let status = match status {
+    pub fn status(&self) -> &'static str {
+        match self.status {
             1 => "Starting",
             // SRUN does not guarantee execution, nor does zero running threads prove sleep.
             2 => "Runnable",
@@ -354,12 +403,15 @@ impl Row {
             4 => "Stopped",
             5 => "Zombie",
             _ => "—",
-        };
+        }
+    }
+
+    fn new(pid: i32, parent: u32, uid: u32, status: u32) -> Self {
         Self {
             pid: pid as u32,
             parent,
             uid,
-            name: String::new(),
+            name: "".into(),
             status,
             start: None,
             runtime: None,
@@ -370,7 +422,8 @@ impl Row {
 }
 
 // SAFETY: the MIB must return an array of plain integer records of type T.
-unsafe fn records<T>(mib: &mut [i32]) -> Option<Vec<T>> {
+unsafe fn records<'a, T>(mib: &mut [i32], buffer: &'a mut Vec<T>) -> Option<&'a [T]> {
+    buffer.clear();
     let mut bytes = 0;
     let mut read = |out, len| unsafe {
         libc::sysctl(
@@ -386,7 +439,10 @@ unsafe fn records<T>(mib: &mut [i32]) -> Option<Vec<T>> {
         return None;
     }
     // Leave room for new processes or interfaces between the two calls.
-    let mut buffer = Vec::<T>::with_capacity(bytes / size_of::<T>() + 64);
+    let count = bytes / size_of::<T>();
+    if buffer.capacity() < count + 16 {
+        buffer.reserve_exact(count + 64);
+    }
     let capacity = buffer.capacity() * size_of::<T>();
     bytes = capacity;
     if read(buffer.as_mut_ptr().cast(), &mut bytes) != 0
@@ -410,8 +466,9 @@ fn counters() -> Option<Counters> {
         0,
         libc::IFDATA_GENERAL,
     ];
+    let mut buffer = Vec::new();
     // SAFETY: IFMIB_IFALLDATA with IFDATA_GENERAL returns ifmibdata records.
-    let interfaces = unsafe { records::<libc::ifmibdata>(&mut mib) }?;
+    let interfaces = unsafe { records::<libc::ifmibdata>(&mut mib, &mut buffer) }?;
     Some(
         interfaces
             .iter()
@@ -537,16 +594,16 @@ mod tests {
     fn restricted_process() {
         let mut row = Row::new(42, 1, 501, 4);
         row.set_name(&[], b"example\0", &mut Candidates::new(), 0);
-        assert_eq!(row.name, "example");
-        assert_eq!(row.status, "Stopped");
-        assert!(row.start.is_none() && row.runtime.is_none());
+        assert_eq!(row.name.as_str(), "example");
+        assert_eq!(row.status(), "Stopped");
+        assert!(row.start().is_none() && row.runtime.is_none());
         assert!(row.cpu.is_none() && row.rss.is_none());
     }
 
     #[test]
     fn bsd_only() {
         let mut row = Row::new(42, 1, 501, 2);
-        assert_eq!(row.status, "Runnable");
+        assert_eq!(row.status(), "Runnable");
         assert_eq!(row.set_start(0, 0, 1), None);
         assert_eq!(row.set_start(1, 999_999, 2_000_000), Some(1_999_999));
         assert_eq!(row.runtime, Some(0));
@@ -556,10 +613,22 @@ mod tests {
     }
 
     #[test]
+    fn inline_names_preserve_utf8_at_the_byte_limit() {
+        let short = "é".repeat(16);
+        let long = format!("{short}x");
+        let a = ProcessName::from(short.as_str());
+        let b = ProcessName::from(long.as_str());
+        assert!(matches!(a, ProcessName::Inline { .. }));
+        assert!(matches!(b, ProcessName::Long(_)));
+        assert_eq!(a.as_str(), short);
+        assert_eq!(b.as_str(), long);
+    }
+
+    #[test]
     fn raw_boundaries_are_candidates_not_proof() {
         let prefix = |name: &[u8], comm: &[u8]| {
             let mut row = Row::new(1, 0, 0, 2);
-            row.start = Some(1);
+            row.start = std::num::NonZeroU64::new(1);
             let mut candidates = Candidates::new();
             row.set_name(name, comm, &mut candidates, 0);
             candidates.remove(&(1, 1)).map(|(_, raw)| raw)
@@ -609,7 +678,7 @@ mod tests {
         assert_eq!(buf.len(), 32);
         for &(pid, start) in ids {
             let mut row = Row::new(pid as i32, 1, 501, 2);
-            row.start = Some(start);
+            row.start = std::num::NonZeroU64::new(start);
             row.set_name(buf.as_bytes(), &[], &mut s.candidates, rows.len());
             rows.push(row);
         }
@@ -629,7 +698,7 @@ mod tests {
         let mut candidates = Candidates::new();
         row.set_name(PREFIX.as_bytes(), &[], &mut candidates, 0);
         assert!(candidates.is_empty());
-        assert_eq!(row.name, PREFIX);
+        assert_eq!(row.name.as_str(), PREFIX);
     }
 
     #[test]
@@ -637,14 +706,14 @@ mod tests {
         let mut sampler = Sampler::new();
         let mut capture = fixture(&mut sampler, &[], PREFIX);
         let mut row = Row::new(42, 1, 501, 2);
-        row.start = Some(1);
+        row.start = std::num::NonZeroU64::new(1);
         let mut raw = [b'x'; 32];
         raw[31] = 0xc3;
         row.set_name(&raw, &[], &mut sampler.candidates, 0);
-        assert_eq!(row.name.capacity(), 0);
+        assert!(row.name.as_str().is_empty());
         capture.rows.push(row);
-        sampler.resolve_names(&mut capture, false, &[], |_| Paths::new());
-        assert_eq!(capture.rows[0].name, String::from_utf8_lossy(&raw));
+        sampler.resolve_names(&mut capture, false, &[], |_, _| Paths::new());
+        assert_eq!(capture.rows[0].name.as_str(), String::from_utf8_lossy(&raw));
     }
 
     #[test]
@@ -652,11 +721,11 @@ mod tests {
         let ids = [(42, 1), (43, 2)];
         let mut sampler = Sampler::new();
         let mut c = fixture(&mut sampler, &ids, PREFIX);
-        let paths = sampler.resolve_names(&mut c, false, &[], |batch| {
+        let paths = sampler.resolve_names(&mut c, false, &[], |_, batch| {
             assert_eq!(batch.len(), 2);
             Paths::from([
-                (ids[0], format!("/Example/{PREFIX}Zulu")),
-                (ids[1], format!("/Example/{PREFIX}Alpha")),
+                (ids[0], format!("/Example/{PREFIX}Zulu").into()),
+                (ids[1], format!("/Example/{PREFIX}Alpha").into()),
             ])
         });
         assert!(paths.is_empty());
@@ -678,15 +747,15 @@ mod tests {
             |s: &mut Sampler, id, prefix: &str, expected: &[Identity], suffix: Option<&str>| {
                 let mut c = fixture(s, &[id], prefix);
                 let capacity = s.candidates.capacity();
-                s.resolve_names(&mut c, false, &[], |batch| {
+                s.resolve_names(&mut c, false, &[], |_, batch| {
                     assert_eq!(batch, expected);
                     suffix
-                        .map(|x| Paths::from([(id, format!("/Example/{prefix}{x}"))]))
+                        .map(|x| Paths::from([(id, format!("/Example/{prefix}{x}").into())]))
                         .unwrap_or_default()
                 });
                 assert!(s.candidates.is_empty());
                 assert_eq!(s.candidates.capacity(), capacity);
-                c.rows.remove(0).name
+                c.rows[0].name.as_str().to_owned()
             };
         let full = format!("{PREFIX}one");
         assert_eq!(run(&mut sampler, id, PREFIX, &[id], Some("one")), full);
@@ -703,7 +772,7 @@ mod tests {
         assert_eq!(run(&mut sampler, reused, &other, &[reused], None), other);
         assert!(!sampler.names.contains_key(&id));
         let mut c = fixture(&mut sampler, &[], PREFIX);
-        sampler.resolve_names(&mut c, false, &[], executables);
+        sampler.resolve_names(&mut c, false, &[], Sampler::executables);
         assert!(sampler.names.is_empty());
     }
 
@@ -714,16 +783,16 @@ mod tests {
         for all in [false, true] {
             let mut c = fixture(&mut sampler, &ids, PREFIX);
             let suffix = if all { "new" } else { "old" };
-            let paths = sampler.resolve_names(&mut c, all, &ids[..1], |batch| {
+            let paths = sampler.resolve_names(&mut c, all, &ids[..1], |_, batch| {
                 assert_eq!(batch.len(), 2);
                 batch
                     .iter()
-                    .map(|&id| (id, format!("/Example/{PREFIX}{suffix}")))
+                    .map(|&id| (id, format!("/Example/{PREFIX}{suffix}").into()))
                     .collect()
             });
             assert!(paths.contains_key(&ids[0]));
             assert_eq!(paths.contains_key(&ids[1]), all);
-            assert!(c.rows.iter().all(|r| r.name.ends_with(suffix)));
+            assert!(c.rows.iter().all(|r| r.name.as_str().ends_with(suffix)));
         }
     }
 
@@ -741,22 +810,32 @@ mod tests {
         assert!(first.overview.cores.iter().all(Option::is_none));
         assert!(first.overview.rates.is_none());
         let row = own(&first);
-        assert!(row.start.is_some() && row.runtime.is_some() && row.rss.is_some_and(|v| v > 0));
-        assert!(!row.name.is_empty() && !row.status.is_empty());
+        assert!(row.start().is_some() && row.runtime.is_some() && row.rss.is_some_and(|v| v > 0));
+        assert!(!row.name.as_str().is_empty() && !row.status().is_empty());
         assert_eq!(row.uid, unsafe { libc::geteuid() });
         assert_eq!(row.parent, unsafe { libc::getppid() } as u32);
-        let start = row.start.unwrap();
+        let start = row.start().unwrap();
+        let buffer = sampler.processes.as_ptr();
         assert!(
-            executables(&[(row.pid, start)])
+            sampler
+                .executables(&[(row.pid, start)])
                 .get(&(row.pid, start))
-                .is_some_and(|p| std::path::Path::new(&p).is_absolute())
+                .is_some_and(|p| std::path::Path::new(p.as_ref()).is_absolute())
         );
+        assert_eq!(sampler.processes.as_ptr(), buffer);
+        assert_eq!(sampler.processes.len(), 1);
         assert_eq!(
-            executables(&[(row.pid, start), (row.pid, start + 1)]).len(),
+            sampler
+                .executables(&[(row.pid, start), (row.pid, start + 1)])
+                .len(),
             1
         );
         std::thread::sleep(MINIMUM_CPU_UPDATE_INTERVAL * 2);
+        let capacity = sampler.ticks.capacity();
+        sampler.next_ticks.insert((u32::MAX, 1), 0);
         let (next, paths) = sampler.capture(true, &[]).unwrap();
+        assert_eq!(sampler.next_ticks.capacity(), capacity);
+        assert!(!sampler.ticks.contains_key(&(u32::MAX, 1)));
         assert!(paths.contains_key(&(row.pid, start)));
         assert!(next.at >= first.at && next.cpu.is_some());
         assert!(next.overview.cores.iter().any(Option::is_some));

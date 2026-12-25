@@ -65,7 +65,7 @@ impl State {
     }
 
     fn path(&self, r: &Row) -> Option<&str> {
-        self.paths.get(&(r.pid, r.start?)).map(String::as_str)
+        self.paths.get(&(r.pid, r.start()?)).map(AsRef::as_ref)
     }
 
     fn toggle_column(&mut self, column: Column) {
@@ -87,40 +87,59 @@ impl State {
     }
 
     pub fn reorder(&mut self) {
-        let query = self.query.text.trim().to_lowercase();
+        let query = self.query.text.trim();
+        let lowercase = std::cell::OnceCell::new();
         let pid = query.parse::<u32>().ok();
         let Some(capture) = &self.capture else { return };
         let rows = &capture.rows;
         self.order.clear();
         self.order.extend((0..rows.len()).filter(|&i| {
-            query.is_empty()
-                || Some(rows[i].pid) == pid
-                || rows[i].name.to_lowercase().contains(&query)
+            if query.is_empty() || Some(rows[i].pid) == pid {
+                return true;
+            }
+            let name = rows[i].name.as_str();
+            if query.is_ascii() && name.is_ascii() {
+                name.as_bytes()
+                    .windows(query.len())
+                    .any(|part| part.eq_ignore_ascii_case(query.as_bytes()))
+            } else {
+                name.to_lowercase()
+                    .contains(lowercase.get_or_init(|| query.to_lowercase()))
+            }
         }));
         let desc = self.descending;
         let paths = &self.paths;
-        let path = |r: &Row| paths.get(&(r.pid, r.start?));
-        self.order.sort_unstable_by(|&i, &j| {
+        let path = |r: &Row| paths.get(&(r.pid, r.start()?));
+        let mut split = 0;
+        if !self.pins.is_empty() {
+            for i in 0..self.order.len() {
+                let row = &rows[self.order[i]];
+                if row
+                    .start()
+                    .is_some_and(|start| self.pins.contains(&(row.pid, start)))
+                {
+                    self.order.swap(split, i);
+                    split += 1;
+                }
+            }
+        }
+        let by_column = |&i: &usize, &j: &usize| {
             let (a, b) = (&rows[i], &rows[j]);
             match self.column {
-                Name => compare(Some(&a.name), Some(&b.name), desc),
+                Name => compare(Some(a.name.as_str()), Some(b.name.as_str()), desc),
                 Pid => compare(Some(a.pid), Some(b.pid), desc),
                 Parent => compare(Some(a.parent), Some(b.parent), desc),
                 Path => compare(path(a), path(b), desc),
-                Status => compare(Some(a.status), Some(b.status), desc),
+                Status => compare(Some(a.status()), Some(b.status()), desc),
                 Cpu => compare(a.cpu, b.cpu, desc),
                 Memory => compare(a.rss, b.rss, desc),
                 Runtime => compare(a.runtime, b.runtime, desc),
             }
             .then(a.pid.cmp(&b.pid))
-        });
-        if !self.pins.is_empty() {
-            self.order.sort_by_key(|&i| {
-                !rows[i]
-                    .start
-                    .is_some_and(|start| self.pins.contains(&(rows[i].pid, start)))
-            });
-        }
+        };
+        let (pinned, others) = self.order.split_at_mut(split);
+        pinned.sort_unstable_by(by_column);
+        others.sort_unstable_by(by_column);
         if self.selected.is_some() && self.selection_index().is_none() {
             self.select(None);
         }
@@ -137,7 +156,7 @@ impl State {
         let id = self.selected?;
         self.order.iter().position(|&i| {
             let r = &self.capture.as_ref().unwrap().rows[i];
-            (r.pid, r.start) == id
+            (r.pid, r.start()) == id
         })
     }
 
@@ -198,7 +217,7 @@ fn navigate(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     };
     let r = s.at(i);
     tx.scroll_into_view(format!("pid-{}", r.pid));
-    s.select(Some((r.pid, r.start)));
+    s.select(Some((r.pid, r.start())));
     true
 }
 
@@ -536,11 +555,11 @@ mod tests {
             parent: 1,
             uid: 501,
             name: name.into(),
-            start: (i != 1).then_some(123),
+            start: std::num::NonZeroU64::new(if i == 1 { 0 } else { 123 }),
             cpu,
             rss: Some(100 - i as u64),
             runtime: None,
-            status: "Running",
+            status: 2,
         })
         .collect();
         Capture {
@@ -618,6 +637,8 @@ mod tests {
         let mut s = state();
         for (query, expected) in [
             ("  cAFÉ ", Some(2)),
+            ("uDI", Some(0)),
+            ("CaF", Some(2)),
             ("321", Some(1)),
             ("32", None),
             (".*", None),
@@ -646,6 +667,16 @@ mod tests {
     }
 
     #[test]
+    fn both_pin_groups_follow_the_column_order() {
+        let mut s = state();
+        s.toggle_pin((320, 123));
+        s.toggle_pin((323, 123));
+        assert_eq!(s.order, [3, 0, 2, 1]);
+        s.sort(Cpu);
+        assert_eq!(s.order, [3, 0, 1, 2]);
+    }
+
+    #[test]
     fn pin_survives_filter_but_not_pid_reuse() {
         let mut s = state();
         s.toggle_pin((320, 123));
@@ -657,7 +688,7 @@ mod tests {
         s.sort(Name);
         assert_eq!(s.at(0).pid, 320);
         let mut next = capture(1);
-        next.rows[0].start = Some(999);
+        next.rows[0].start = std::num::NonZeroU64::new(999);
         s.apply((0, Ok(next)));
         assert!(s.pins.is_empty());
         assert_ne!(s.at(0).pid, 320);
@@ -685,7 +716,7 @@ mod tests {
     fn follow_identity_not_position_or_reused_pid() {
         let mut s = state();
         let r = s.at(0);
-        let id = (r.pid, r.start);
+        let id = (r.pid, r.start());
         s.selected = Some(id);
         s.sort(Memory);
         s.paused = true;
@@ -700,7 +731,7 @@ mod tests {
             assert_eq!(s.at(s.selection_index().unwrap()).pid, id.0);
         }
         let mut reused = capture(4);
-        reused.rows[2].start = Some(42);
+        reused.rows[2].start = std::num::NonZeroU64::new(42);
         s.apply((0, Ok(reused)));
         assert_eq!(s.selected, None);
         s.selected = Some((321, None));

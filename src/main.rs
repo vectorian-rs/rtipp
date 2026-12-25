@@ -174,7 +174,7 @@ impl State {
                     capture
                         .rows
                         .iter()
-                        .any(|r| r.pid == pid && r.start == Some(start))
+                        .any(|r| r.pid == pid && r.start() == Some(start))
                 });
                 self.capture = Some(capture);
                 self.reorder();
@@ -241,7 +241,7 @@ fn setup(s: &mut State, wake: rune::Waker) {
                     if ids.is_empty() {
                         continue;
                     }
-                    (None, Some(sample::executables(&ids)))
+                    (None, Some(sampler.executables(&ids)))
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => {
                     let result = sampler.capture(all_paths, &ids);

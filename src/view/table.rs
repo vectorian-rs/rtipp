@@ -1,6 +1,7 @@
 use super::*;
 use rune::tok::Family;
 use rune::{GrowthSpec, ScrollSpec};
+use std::fmt::Write;
 
 const HEIGHT: f32 = 34.0;
 
@@ -129,7 +130,7 @@ fn headers(p: &Palette, s: &State) -> El {
 
 fn process(p: &Palette, s: &State, i: usize) -> El {
     let r = s.at(i);
-    let id = (r.pid, r.start);
+    let id = (r.pid, r.start());
     let selected = s.selected == Some(id);
     let bg = if selected {
         p.selected
@@ -138,24 +139,24 @@ fn process(p: &Palette, s: &State, i: usize) -> El {
     } else {
         p.alternate
     };
-    let cpu = percent(r.cpu);
-    let rss = r.rss.map_or_else(|| "—".into(), memory);
-    let runtime = r.runtime.map_or_else(|| "—".into(), duration);
+    let mut cpu = percent(r.cpu);
+    let mut rss = r.rss.map_or_else(|| "—".into(), memory);
+    let mut runtime = r.runtime.map_or_else(|| "—".into(), duration);
     let mut description = format!(
         "{}, PID {}, {}, CPU {cpu}, resident memory {rss}, runtime {runtime}",
-        r.name, r.pid, r.status
+        r.name.as_str(),
+        r.pid,
+        r.status()
     );
     if s.show_parent {
-        description.push_str(&format!(", parent PID {}", r.parent));
+        write!(description, ", parent PID {}", r.parent).unwrap();
     }
     if s.show_path {
-        description.push_str(&format!(
-            ", full path {}",
-            s.path(r).unwrap_or("unavailable")
-        ));
+        description.push_str(", full path ");
+        description.push_str(s.path(r).unwrap_or("unavailable"));
     }
     let pinned = r
-        .start
+        .start()
         .is_some_and(|start| s.pins.contains(&(r.pid, start)));
     if pinned {
         description.push_str(", pinned");
@@ -179,24 +180,25 @@ fn process(p: &Palette, s: &State, i: usize) -> El {
     };
     for (column, _, width, growth) in s.columns() {
         let value = match column {
-            Name => r.name.clone(),
+            Name if pinned => format!("★ {}", r.name.as_str()),
+            Name => r.name.as_str().to_owned(),
             Pid => r.pid.to_string(),
             Parent => r.parent.to_string(),
             Path => s.path(r).unwrap_or("—").to_owned(),
-            Status => r.status.to_owned(),
-            Cpu => cpu.clone(),
-            Memory => rss.clone(),
-            Runtime => runtime.clone(),
+            Status => r.status().to_owned(),
+            Cpu => std::mem::take(&mut cpu),
+            Memory => std::mem::take(&mut rss),
+            Runtime => std::mem::take(&mut runtime),
         };
         let mut slot = cell(column, width, growth).h(HEIGHT - 2.0);
         let mut content = match column {
             Path => small(value, p.secondary),
-            Name if pinned => label(format!("★ {value}"), p.accent),
+            Name if pinned => label(value, p.accent),
             Name => text(value)
                 .font(TextStyle::new(15.0, 450.0))
                 .color(Color::srgb(p.text)),
             Status => {
-                slot = slot.gap(4.0).child(label("•", status_color(p, r.status)));
+                slot = slot.gap(4.0).child(label("•", status_color(p, r.status())));
                 label(value, p.secondary)
             }
             _ => {
@@ -236,10 +238,11 @@ fn action(p: &Palette, key: &'static str, title: &'static str) -> El {
 
 pub(super) fn details(p: &Palette, s: &State, r: &Row) -> El {
     let path = s.path(r);
+    let reported = r.name.as_str();
     let name = path
         .and_then(|p| p.rsplit('/').next())
-        .filter(|file| file.starts_with(&r.name) && matches!(r.name.len(), 15 | 16 | 31 | 32))
-        .unwrap_or(&r.name);
+        .filter(|file| file.starts_with(reported) && matches!(reported.len(), 15 | 16 | 31 | 32))
+        .unwrap_or(reported);
     let mut heading = row().w_full().gap(16.0).center_y().child(
         label(name, p.text)
             .grow(1.0)
@@ -247,7 +250,7 @@ pub(super) fn details(p: &Palette, s: &State, r: &Row) -> El {
             .wrap_anywhere()
             .selectable(true),
     );
-    if let Some(start) = r.start {
+    if let Some(start) = r.start() {
         let id = (r.pid, start);
         heading = heading.child(
             action(
@@ -286,7 +289,7 @@ pub(super) fn details(p: &Palette, s: &State, r: &Row) -> El {
         r.pid,
         r.parent,
         r.uid,
-        r.status,
+        r.status(),
         percent(r.cpu),
         r.rss.map_or_else(|| "—".into(), memory),
         r.runtime.map_or_else(|| "—".into(), duration)
