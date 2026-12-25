@@ -107,7 +107,7 @@ impl State {
                 Pid => compare(Some(a.pid), Some(b.pid), desc),
                 Parent => compare(Some(a.parent), Some(b.parent), desc),
                 Path => compare(path(a), path(b), desc),
-                Status => compare(Some(&a.status), Some(&b.status), desc),
+                Status => compare(Some(a.status), Some(b.status), desc),
                 Cpu => compare(a.cpu, b.cpu, desc),
                 Memory => compare(a.rss, b.rss, desc),
                 Runtime => compare(a.runtime, b.runtime, desc),
@@ -540,7 +540,7 @@ mod tests {
             cpu,
             rss: Some(100 - i as u64),
             runtime: None,
-            status: "Running".into(),
+            status: "Running",
         })
         .collect();
         Capture {
