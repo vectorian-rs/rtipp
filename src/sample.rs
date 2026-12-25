@@ -49,8 +49,15 @@ pub struct Row {
     pub cpu: Option<f32>,
     pub cpu_time: Option<u64>, // Cumulative user + system nanoseconds.
     pub threads: Option<u32>,
+    pub disk: Option<(u64, u64)>, // Task-attributed disk bytes read and written.
+    pub disk_rates: Option<(f64, f64)>, // Read and written bytes per second.
     pub rss: Option<u64>,
     pub runtime: Option<u64>,
+}
+
+struct Previous {
+    ticks: u64,
+    disk: Option<(u64, u64)>,
 }
 
 pub type Identity = (u32, u64);
@@ -116,7 +123,7 @@ pub struct Sampler {
     system: System,
     network: Option<Counters>,
     last: Option<Instant>,
-    ticks: HashMap<Identity, u64>,
+    previous: HashMap<Identity, Previous>,
     clock: u64,
     timebase: Option<(u32, u32)>,
 }
@@ -129,7 +136,7 @@ impl Sampler {
             system: System::new(),
             network: None,
             last: None,
-            ticks: HashMap::new(),
+            previous: HashMap::new(),
             clock: 0,
             timebase: timebase(),
         }
@@ -198,17 +205,51 @@ impl Sampler {
             0
         };
         self.clock = clock;
-        let mut ticks = HashMap::with_capacity(processes.len());
+        let rows = self.process_rows(
+            &processes,
+            now,
+            elapsed,
+            interval.unwrap_or_default().as_secs_f64(),
+        );
+        if rows.is_empty() {
+            return Err("Cannot read processes".into());
+        }
+        let mut capture = Capture {
+            at,
+            overview,
+            cpu,
+            used,
+            total,
+            rows,
+        };
+        let paths = self.resolve_names(&mut capture, all, selected, executables);
+        Ok((capture, paths))
+    }
+
+    fn process_rows(
+        &mut self,
+        processes: &[Kinfo],
+        now: u64,
+        elapsed: u64,
+        seconds: f64,
+    ) -> Vec<Row> {
+        let mut next = HashMap::with_capacity(processes.len());
         let mut rows = Vec::with_capacity(processes.len());
-        for info in &processes {
+        for info in processes {
             let pid = info.pid;
+            // Bracket the extra read with the BSD snapshot and the existing task lookup.
+            let disk = disk_bytes(pid);
             let mut row;
             if let Some(task) = task_info(pid) {
                 let bsd = task.pbsd;
                 row = Row::new(pid, bsd.pbi_ppid, bsd.pbi_uid, bsd.pbi_status);
-                if let Some((key, current)) = row.read_task(&task, now, self.timebase) {
-                    row.cpu = usage(&self.ticks, key, current, elapsed);
-                    ticks.insert(key, current);
+                if let Some((key, ticks)) = row.read_task(&task, now, self.timebase) {
+                    let old = self.previous.get(&key);
+                    row.cpu = usage(old, ticks, elapsed);
+                    let disk = disk.filter(|_| info.matches(&bsd));
+                    row.disk = disk;
+                    row.disk_rates = disk_rates(old, disk, seconds);
+                    next.insert(key, Previous { ticks, disk });
                 }
                 row.set_name(
                     &bsd.pbi_name.map(|b| b as u8),
@@ -224,20 +265,8 @@ impl Sampler {
             }
             rows.push(row);
         }
-        self.ticks = ticks;
-        if rows.is_empty() {
-            return Err("Cannot read processes".into());
-        }
-        let mut capture = Capture {
-            at,
-            overview,
-            cpu,
-            used,
-            total,
-            rows,
-        };
-        let paths = self.resolve_names(&mut capture, all, selected, executables);
-        Ok((capture, paths))
+        self.previous = next;
+        rows
     }
 
     fn resolve_names(
@@ -312,13 +341,36 @@ fn timebase() -> Option<(u32, u32)> {
     (result == 0 && base.numer != 0 && base.denom != 0).then_some((base.numer, base.denom))
 }
 
-fn usage(
-    previous: &HashMap<Identity, u64>,
-    key: Identity,
-    current: u64,
-    elapsed: u64,
-) -> Option<f32> {
-    let delta = current.checked_sub(*previous.get(&key)?)?;
+fn disk_bytes(pid: i32) -> Option<(u64, u64)> {
+    let mut usage = std::mem::MaybeUninit::<libc::rusage_info_v2>::uninit();
+    // SAFETY: V2 writes one matching record on success, despite the opaque pointer type.
+    let usage = unsafe {
+        if libc::proc_pid_rusage(pid, libc::RUSAGE_INFO_V2, usage.as_mut_ptr().cast()) != 0 {
+            return None;
+        }
+        usage.assume_init()
+    };
+    Some((usage.ri_diskio_bytesread, usage.ri_diskio_byteswritten))
+}
+
+fn disk_rates(
+    previous: Option<&Previous>,
+    current: Option<(u64, u64)>,
+    seconds: f64,
+) -> Option<(f64, f64)> {
+    let old = previous?.disk?;
+    let new = current?;
+    if seconds <= 0.0 || !seconds.is_finite() {
+        return None;
+    }
+    Some((
+        new.0.checked_sub(old.0)? as f64 / seconds,
+        new.1.checked_sub(old.1)? as f64 / seconds,
+    ))
+}
+
+fn usage(previous: Option<&Previous>, current: u64, elapsed: u64) -> Option<f32> {
+    let delta = current.checked_sub(previous?.ticks)?;
     (elapsed != 0).then(|| (100.0 * delta as f64 / elapsed as f64) as f32)
 }
 
@@ -500,6 +552,14 @@ struct Kinfo {
     tail: [u8; 84],
 }
 
+impl Kinfo {
+    fn matches(&self, bsd: &libc::proc_bsdinfo) -> bool {
+        self.pid as u32 == bsd.pbi_pid
+            && self.seconds as u64 == bsd.pbi_start_tvsec
+            && self.micros as u64 == bsd.pbi_start_tvusec
+    }
+}
+
 const _: () = {
     use std::mem::offset_of;
     assert!(offset_of!(Task, pbsd.pbi_uid) == 20 && offset_of!(Kinfo, uid) == 420);
@@ -546,13 +606,64 @@ mod tests {
     #[test]
     fn deltas_require_the_same_process() {
         let key = (42, 100_000_008);
-        let old = HashMap::from([(key, 10)]);
-        assert_eq!(usage(&old, (43, key.1), 20, 5), None);
-        assert_eq!(usage(&old, (42, key.1 + 1), 20, 5), None);
-        assert_eq!(usage(&old, key, 10, 5), Some(0.0));
-        assert_eq!(usage(&old, key, 20, 5), Some(200.0));
-        assert_eq!(usage(&old, key, 9, 5), None);
-        assert_eq!(usage(&old, key, 20, 0), None);
+        let old = HashMap::from([(
+            key,
+            Previous {
+                ticks: 10,
+                disk: None,
+            },
+        )]);
+        assert_eq!(usage(old.get(&(43, key.1)), 20, 5), None);
+        assert_eq!(usage(old.get(&(42, key.1 + 1)), 20, 5), None);
+        assert_eq!(usage(old.get(&key), 10, 5), Some(0.0));
+        assert_eq!(usage(old.get(&key), 20, 5), Some(200.0));
+        assert_eq!(usage(old.get(&key), 9, 5), None);
+        assert_eq!(usage(old.get(&key), 20, 0), None);
+        let mut sampler = Sampler::new();
+        sampler.previous = old;
+        sampler.process_rows(&[], 0, 0, 3.0);
+        assert!(sampler.previous.is_empty());
+    }
+
+    #[test]
+    fn disk_identity_brackets_the_extra_read() {
+        // SAFETY: both records contain only integers and arrays of integers.
+        let (mut info, mut bsd): (Kinfo, libc::proc_bsdinfo) = unsafe { std::mem::zeroed() };
+        info.pid = 42;
+        info.seconds = 123;
+        bsd.pbi_pid = 42;
+        bsd.pbi_start_tvsec = 123;
+        assert!(info.matches(&bsd));
+        bsd.pbi_start_tvusec = 1;
+        assert!(!info.matches(&bsd));
+        bsd.pbi_start_tvusec = 0;
+        bsd.pbi_pid = 43;
+        assert!(!info.matches(&bsd));
+    }
+
+    #[test]
+    fn disk_deltas_require_consecutive_readable_counters() {
+        let mut old = Previous {
+            ticks: 0,
+            disk: Some((10, 20)),
+        };
+        let current = Some((40, 80));
+        for seconds in [3.0, 5.0, 10.0, 3.75] {
+            assert_eq!(
+                disk_rates(Some(&old), current, seconds),
+                Some((30.0 / seconds, 60.0 / seconds))
+            );
+        }
+        assert_eq!(disk_rates(Some(&old), old.disk, 3.0), Some((0.0, 0.0)));
+        for seconds in [0.0, -1.0, f64::INFINITY, f64::NAN] {
+            assert_eq!(disk_rates(Some(&old), current, seconds), None);
+        }
+        for missing in [None, Some((9, 80)), Some((40, 19))] {
+            assert_eq!(disk_rates(Some(&old), missing, 3.0), None);
+        }
+        assert_eq!(disk_rates(None, current, 3.0), None);
+        old.disk = None;
+        assert_eq!(disk_rates(Some(&old), current, 3.0), None);
     }
 
     #[test]
@@ -574,6 +685,8 @@ mod tests {
         row.set_name(&[], b"example\0", &mut Candidates::new(), 0);
         assert_eq!(row.name, "example");
         assert_eq!(row.status, "Stopped");
+        assert!(row.cpu_time.is_none() && row.threads.is_none());
+        assert!(row.disk.is_none() && row.disk_rates.is_none());
         assert!(row.start.is_none() && row.runtime.is_none());
         assert!(row.cpu.is_none() && row.rss.is_none());
     }
@@ -777,6 +890,7 @@ mod tests {
         assert!(first.overview.rates.is_none());
         let row = own(&first);
         assert!(row.start.is_some() && row.runtime.is_some() && row.rss.is_some_and(|v| v > 0));
+        assert!(row.disk.is_some() && row.disk_rates.is_none());
         assert!(row.cpu_time.is_some() && row.threads.is_some_and(|n| n > 0));
         assert!(!row.name.is_empty() && !row.status.is_empty());
         assert_eq!(row.uid, unsafe { libc::geteuid() });
@@ -803,8 +917,12 @@ mod tests {
         );
         let row = own(&next);
         assert!(row.cpu.is_some_and(|v| v >= 0.0 && v.is_finite()));
+        assert!(row.disk_rates.is_some());
         assert!(row.cpu_time >= own(&first).cpu_time);
         let (resumed, _) = Sampler::new().capture(false, &[]).unwrap();
+        assert!(
+            resumed.overview.rates.is_none() && resumed.rows.iter().all(|r| r.disk_rates.is_none())
+        );
         assert!(resumed.cpu.is_none() && resumed.rows.iter().all(|r| r.cpu.is_none()));
     }
 }
