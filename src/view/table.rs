@@ -183,7 +183,7 @@ fn process(p: &Palette, s: &State, i: usize) -> El {
             Pid => r.pid.to_string(),
             Parent => r.parent.to_string(),
             Path => s.path(r).unwrap_or("—").to_owned(),
-            Status => r.status.clone(),
+            Status => r.status.to_owned(),
             Cpu => cpu.clone(),
             Memory => rss.clone(),
             Runtime => runtime.clone(),
@@ -196,7 +196,7 @@ fn process(p: &Palette, s: &State, i: usize) -> El {
                 .font(TextStyle::new(15.0, 450.0))
                 .color(Color::srgb(p.text)),
             Status => {
-                slot = slot.gap(4.0).child(label("•", status_color(p, &r.status)));
+                slot = slot.gap(4.0).child(label("•", status_color(p, r.status)));
                 label(value, p.secondary)
             }
             _ => {
@@ -239,7 +239,7 @@ fn fields(p: &Palette, r: &Row, width: f32, compact: bool) -> El {
         field("PID", number(r.pid.to_string(), p.text)),
         field("Parent PID", number(r.parent.to_string(), p.text)),
         field("User ID", number(r.uid.to_string(), p.text)),
-        field("Status", label(&r.status, p.text)),
+        field("Status", label(r.status, p.text)),
         field("CPU", number(percent(r.cpu), p.text)),
         field("Memory", number(rss, p.text)),
         field("Runtime", number(runtime, p.text)),
@@ -362,7 +362,7 @@ mod tests {
             parent: 101,
             uid: 501,
             start: None,
-            status: "Sleeping".into(),
+            status: "Sleeping",
             cpu: Some(0.0),
             rss: None,
             runtime: None,

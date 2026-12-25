@@ -14,8 +14,8 @@
 One resizable window, high-contrast palettes, compact rows and aligned numeric columns. Example with invented values:
 
 ```text
-rtipp               Live [3s ↻]  [Midnight | Wheat | Graphite | Paper | System]  [Pause]
-CPU usage 23%    Memory 29%    Storage 70%    System    Network I/O
+rtipp  [CPU] Memory Storage Network   Live [3s ↻]  [Midnight | Wheat | Graphite | Paper | System]  [Pause]
+CPU 23%    Memory 29%    Storage 70%    Network    System
 [ Search name or PID     ⌘F ]     2 processes   Updated 14:02:06 UTC
 Name                 PID   Status         CPU ↓    Memory    Runtime
 example-worker       314   Running        152%    218 MiB   00:04:13
@@ -23,6 +23,7 @@ example-editor        42   Sleeping         2%     86 MiB   01:12:07
 ```
 
 - Choose Midnight (default), Wheat, Graphite or Paper beside Pause. System follows macOS, using Midnight or Wheat. Cycle with ⌘T or the compact Theme button in narrow windows. The choice lasts for the session.
+- Select CPU, Memory, Storage or Network from the title bar or its summary card. Both highlight the same metric, initially CPU. System is informational. Selection does not yet change the process table.
 - Keep the native window controls clear of the draggable title and pause button. Show per-core CPU, RAM, startup volume space, uptime, 1/5/15-minute load and Wi-Fi/Ethernet rates. Read local counters only; no network requests. At reduced space, condense to CPU and memory, then prioritize the process table.
 - Summary and table share one capture. Search and sort affect only the table. Show system CPU as a percentage of the whole machine, memory as used/total. For processes, 100% CPU means one logical core; do not cap at 100%. Show resident memory in binary units and elapsed runtime without wrapping at 24 hours. Explain CPU units in accessible labels or help text.
 - Show a loading state until the first capture. Display available rows immediately; show `—` for unavailable data, including CPU before a valid interval for each process. Real zero stays zero. Never present an unreadable value as measured.

@@ -43,7 +43,7 @@ pub struct Row {
     pub uid: u32,
     pub start: Option<u64>, // Unix microseconds, also used for selection identity.
     pub name: String,
-    pub status: String,
+    pub status: &'static str,
     pub cpu: Option<f32>,
     pub rss: Option<u64>,
     pub runtime: Option<u64>,
@@ -93,15 +93,21 @@ pub fn identities(c: &Capture) -> Vec<Identity> {
     c.rows.iter().filter_map(Row::identity).collect()
 }
 
-type Candidates = HashMap<Identity, (usize, Vec<u8>)>;
+type Prefix = [u8; 32];
+type Candidates = HashMap<Identity, (usize, Prefix)>;
+
+fn before_nul(bytes: &[u8]) -> &[u8] {
+    bytes.split(|&b| b == 0).next().unwrap()
+}
 
 struct CachedName {
-    prefix: Vec<u8>,
-    name: Option<String>,
+    prefix: Prefix,
+    name: Option<Box<str>>,
     checked: Instant,
 }
 
 pub struct Sampler {
+    candidates: Candidates,
     names: HashMap<Identity, CachedName>,
     system: System,
     network: Option<Counters>,
@@ -113,6 +119,7 @@ pub struct Sampler {
 impl Sampler {
     pub fn new() -> Self {
         Self {
+            candidates: Candidates::new(),
             names: HashMap::new(),
             system: System::new(),
             network: None,
@@ -186,24 +193,16 @@ impl Sampler {
         self.clock = clock;
         let mut ticks = HashMap::with_capacity(processes.len());
         let mut rows = Vec::with_capacity(processes.len());
-        let mut candidates = Candidates::new();
         for info in &processes {
             let pid = info.pid;
             let mut task = Task::default();
             let size = size_of::<Task>() as i32;
-            let (mut row, prefix);
+            let mut row;
             // SAFETY: integer-only buffers match the SDK layouts and byte counts below.
             if unsafe { proc_pidinfo(pid, PROC_PIDTASKALLINFO, 0, &raw mut task as _, size) }
                 == size
             {
-                (row, prefix) = Row::new(
-                    pid,
-                    task.parent,
-                    task.uid,
-                    &task.name,
-                    &task.comm,
-                    task.status,
-                );
+                row = Row::new(pid, task.parent, task.uid, task.status);
                 row.rss = Some(task.resident);
                 if let Some(start) = row.set_start(task.start, task.micros, now) {
                     let key = (row.pid, start);
@@ -212,20 +211,12 @@ impl Sampler {
                     row.cpu = usage(&self.ticks, key, current, elapsed);
                     ticks.insert(key, current);
                 }
+                row.set_name(&task.name, &task.comm, &mut self.candidates, rows.len());
             } else {
                 // The BSD snapshot still provides a start time when task access is denied.
-                (row, prefix) = Row::new(
-                    pid,
-                    info.parent,
-                    info.uid,
-                    &[],
-                    &info.comm,
-                    info.status as u32,
-                );
+                row = Row::new(pid, info.parent, info.uid, info.status as u32);
                 row.set_start(info.seconds as u64, info.micros as u64, now);
-            }
-            if let (Some(id), Some(prefix)) = (row.identity(), prefix) {
-                candidates.insert(id, (rows.len(), prefix));
+                row.set_name(&[], &info.comm, &mut self.candidates, rows.len());
             }
             rows.push(row);
         }
@@ -241,19 +232,19 @@ impl Sampler {
             total,
             rows,
         };
-        let paths = self.resolve_names(&mut capture, candidates, all, selected, executables);
+        let paths = self.resolve_names(&mut capture, all, selected, executables);
         Ok((capture, paths))
     }
 
     fn resolve_names(
         &mut self,
         capture: &mut Capture,
-        candidates: Candidates,
         all: bool,
         selected: &[Identity],
         lookup: impl FnOnce(&[Identity]) -> Paths,
     ) -> Paths {
         let now = Instant::now();
+        let candidates = &mut self.candidates;
         // shortcut: recheck same-prefix execs and failures after 30s, sooner for displayed paths.
         self.names.retain(|id, cached| {
             !all && !selected.contains(id)
@@ -274,20 +265,20 @@ impl Sampler {
             ids
         };
         let mut paths = lookup(&ids);
-        for (id, (index, prefix)) in candidates {
+        for (id, (index, prefix)) in candidates.drain() {
+            let raw = before_nul(&prefix);
             let cached = self.names.entry(id).or_insert_with(|| {
-                let name = paths
-                    .get(&id)
-                    .and_then(|path| longer_basename(path, &prefix));
+                let name = paths.get(&id).and_then(|path| longer_basename(path, raw));
                 CachedName {
                     prefix,
                     name,
                     checked: now,
                 }
             });
-            if let Some(name) = &cached.name {
-                capture.rows[index].name.clone_from(name);
-            }
+            capture.rows[index].name = match &cached.name {
+                Some(name) => name.to_string(),
+                None => String::from_utf8_lossy(raw).into_owned(),
+            };
         }
         if all {
             paths
@@ -300,13 +291,13 @@ impl Sampler {
     }
 }
 
-fn longer_basename(path: &str, prefix: &[u8]) -> Option<String> {
+fn longer_basename(path: &str, prefix: &[u8]) -> Option<Box<str>> {
     let file = path.rsplit('/').next()?;
     // A lossy path cannot prove that the original bytes match.
     (file.len() > prefix.len()
         && file.as_bytes().starts_with(prefix)
         && !file.contains(char::REPLACEMENT_CHARACTER))
-    .then(|| file.to_owned())
+    .then(|| file.into())
 }
 
 fn usage(
@@ -334,20 +325,27 @@ impl Row {
         self.start
     }
 
-    fn new(
-        pid: i32,
-        parent: u32,
-        uid: u32,
-        name: &[u8],
-        comm: &[u8],
-        status: u32,
-    ) -> (Self, Option<Vec<u8>>) {
+    fn set_name(&mut self, name: &[u8], comm: &[u8], candidates: &mut Candidates, index: usize) {
         let bytes = if matches!(name.first(), None | Some(0)) {
             comm
         } else {
             name
         };
-        let name = bytes.split(|&b| b == 0).next().unwrap();
+        let raw = before_nul(bytes);
+        if !raw.is_empty()
+            && raw.len() + 1 >= bytes.len()
+            && let Some(id) = self.identity()
+        {
+            // Allocate the final display name only after verified basename recovery.
+            let mut prefix = Prefix::default();
+            prefix[..raw.len()].copy_from_slice(raw);
+            candidates.insert(id, (index, prefix));
+        } else {
+            self.name = String::from_utf8_lossy(raw).into_owned();
+        }
+    }
+
+    fn new(pid: i32, parent: u32, uid: u32, status: u32) -> Self {
         let status = match status {
             1 => "Starting",
             // SRUN does not guarantee execution, nor does zero running threads prove sleep.
@@ -357,19 +355,17 @@ impl Row {
             5 => "Zombie",
             _ => "—",
         };
-        let prefix = (!name.is_empty() && name.len() + 1 >= bytes.len()).then(|| name.to_vec());
-        let row = Self {
+        Self {
             pid: pid as u32,
             parent,
             uid,
-            name: String::from_utf8_lossy(name).into_owned(),
-            status: status.into(),
+            name: String::new(),
+            status,
             start: None,
             runtime: None,
             rss: None,
             cpu: None,
-        };
-        (row, prefix)
+        }
     }
 }
 
@@ -468,7 +464,7 @@ struct Task {
     uid: u32,
     ids: [u32; 6],
     comm: [u8; 16],
-    name: [u8; 32],
+    name: Prefix,
     misc: [u32; 5],
     nice: i32,
     start: u64,
@@ -539,7 +535,8 @@ mod tests {
 
     #[test]
     fn restricted_process() {
-        let (row, _) = Row::new(42, 1, 501, &[], b"example\0", 4);
+        let mut row = Row::new(42, 1, 501, 4);
+        row.set_name(&[], b"example\0", &mut Candidates::new(), 0);
         assert_eq!(row.name, "example");
         assert_eq!(row.status, "Stopped");
         assert!(row.start.is_none() && row.runtime.is_none());
@@ -548,7 +545,7 @@ mod tests {
 
     #[test]
     fn bsd_only() {
-        let (mut row, _) = Row::new(42, 1, 501, &[], b"example", 2);
+        let mut row = Row::new(42, 1, 501, 2);
         assert_eq!(row.status, "Runnable");
         assert_eq!(row.set_start(0, 0, 1), None);
         assert_eq!(row.set_start(1, 999_999, 2_000_000), Some(1_999_999));
@@ -560,9 +557,16 @@ mod tests {
 
     #[test]
     fn raw_boundaries_are_candidates_not_proof() {
-        let prefix = |name: &[u8], comm: &[u8]| Row::new(1, 0, 0, name, comm, 2).1;
+        let prefix = |name: &[u8], comm: &[u8]| {
+            let mut row = Row::new(1, 0, 0, 2);
+            row.start = Some(1);
+            let mut candidates = Candidates::new();
+            row.set_name(name, comm, &mut candidates, 0);
+            candidates.remove(&(1, 1)).map(|(_, raw)| raw)
+        };
         assert_eq!(prefix(b"ordinary\0\0", &[b'x'; 16]), None);
         assert_eq!(prefix(&[], &[0; 17]), None);
+        assert_eq!(prefix(&[b'x'; 32], &[]), Some([b'x'; 32]));
         for size in [16, 17, 32] {
             let mut buf = vec![b'a'; size];
             buf[size - 2] = b' ';
@@ -573,70 +577,82 @@ mod tests {
                 prefix(&[0; 32], &buf)
             }
             .unwrap();
+            let raw = before_nul(&raw);
             assert_eq!(raw, &buf[..size - 1]);
-            let name = std::str::from_utf8(&raw).unwrap();
-            assert_eq!(longer_basename(name, &raw), None);
+            let name = std::str::from_utf8(raw).unwrap();
+            assert_eq!(longer_basename(name, raw), None);
             assert_eq!(
-                longer_basename("/Example/unrelated-longer-registered-name", &raw),
+                longer_basename("/Example/unrelated-longer-registered-name", raw),
                 None
             );
             let full = format!("{name}worker");
             assert_eq!(
-                longer_basename(&format!("/Example/{full}"), &raw),
-                Some(full)
+                longer_basename(&format!("/Example/{full}"), raw),
+                Some(full.into())
             );
         }
         let mut buf = [b'a'; 32];
         buf[30..].copy_from_slice(&[0xc3, 0]);
         let raw = prefix(&buf, &[]).unwrap();
+        let raw = before_nul(&raw);
         let full = format!("{}é", "a".repeat(30));
-        assert_eq!(longer_basename(&full, &raw), Some(full));
-        assert_eq!(
-            longer_basename(&format!("{}猫", "a".repeat(30)), &raw),
-            None
-        );
+        assert_eq!(longer_basename(&full, raw), Some(full.into()));
+        assert_eq!(longer_basename(&format!("{}猫", "a".repeat(30)), raw), None);
         assert_eq!(longer_basename("abc�", b"abc"), None);
     }
 
     const PREFIX: &str = "example-process-with-a-long-id-";
 
-    fn fixture(ids: &[Identity], prefix: &str) -> (Capture, Candidates) {
+    fn fixture(s: &mut Sampler, ids: &[Identity], prefix: &str) -> Capture {
         let mut rows = Vec::new();
-        let mut candidates = Candidates::new();
         let buf = format!("{prefix}\0");
         assert_eq!(buf.len(), 32);
         for &(pid, start) in ids {
-            let (mut row, raw) = Row::new(pid as i32, 1, 501, buf.as_bytes(), &[], 2);
+            let mut row = Row::new(pid as i32, 1, 501, 2);
             row.start = Some(start);
-            candidates.insert((pid, start), (rows.len(), raw.unwrap()));
+            row.set_name(buf.as_bytes(), &[], &mut s.candidates, rows.len());
             rows.push(row);
         }
-        (
-            Capture {
-                at: UNIX_EPOCH,
-                cpu: None,
-                used: 0,
-                total: 0,
-                rows,
-                overview: Overview::default(),
-            },
-            candidates,
-        )
+        Capture {
+            at: UNIX_EPOCH,
+            cpu: None,
+            used: 0,
+            total: 0,
+            rows,
+            overview: Overview::default(),
+        }
     }
 
     #[test]
     fn missing_start_excludes_even_boundary_names() {
-        let (mut c, _) = fixture(&[(42, 1)], PREFIX);
-        c.rows[0].start = None;
-        assert_eq!(c.rows[0].identity(), None);
-        assert!(identities(&c).is_empty());
+        let mut row = Row::new(42, 1, 501, 2);
+        let mut candidates = Candidates::new();
+        row.set_name(PREFIX.as_bytes(), &[], &mut candidates, 0);
+        assert!(candidates.is_empty());
+        assert_eq!(row.name, PREFIX);
+    }
+
+    #[test]
+    fn unresolved_split_utf8_keeps_the_reported_name() {
+        let mut sampler = Sampler::new();
+        let mut capture = fixture(&mut sampler, &[], PREFIX);
+        let mut row = Row::new(42, 1, 501, 2);
+        row.start = Some(1);
+        let mut raw = [b'x'; 32];
+        raw[31] = 0xc3;
+        row.set_name(&raw, &[], &mut sampler.candidates, 0);
+        assert_eq!(row.name.capacity(), 0);
+        capture.rows.push(row);
+        sampler.resolve_names(&mut capture, false, &[], |_| Paths::new());
+        assert_eq!(capture.rows[0].name, String::from_utf8_lossy(&raw));
     }
 
     #[test]
     fn suffixes_drive_search_and_order_without_exposing_paths() {
         let ids = [(42, 1), (43, 2)];
-        let (mut c, candidates) = fixture(&ids, PREFIX);
-        let paths = Sampler::new().resolve_names(&mut c, candidates, false, &[], |batch| {
+        let mut sampler = Sampler::new();
+        let mut c = fixture(&mut sampler, &ids, PREFIX);
+        let paths = sampler.resolve_names(&mut c, false, &[], |batch| {
             assert_eq!(batch.len(), 2);
             Paths::from([
                 (ids[0], format!("/Example/{PREFIX}Zulu")),
@@ -660,13 +676,16 @@ mod tests {
         let id = (42, 1);
         let run =
             |s: &mut Sampler, id, prefix: &str, expected: &[Identity], suffix: Option<&str>| {
-                let (mut c, candidates) = fixture(&[id], prefix);
-                s.resolve_names(&mut c, candidates, false, &[], |batch| {
+                let mut c = fixture(s, &[id], prefix);
+                let capacity = s.candidates.capacity();
+                s.resolve_names(&mut c, false, &[], |batch| {
                     assert_eq!(batch, expected);
                     suffix
                         .map(|x| Paths::from([(id, format!("/Example/{prefix}{x}"))]))
                         .unwrap_or_default()
                 });
+                assert!(s.candidates.is_empty());
+                assert_eq!(s.candidates.capacity(), capacity);
                 c.rows.remove(0).name
             };
         let full = format!("{PREFIX}one");
@@ -683,8 +702,8 @@ mod tests {
         let reused = (42, 2);
         assert_eq!(run(&mut sampler, reused, &other, &[reused], None), other);
         assert!(!sampler.names.contains_key(&id));
-        let (mut c, candidates) = fixture(&[], PREFIX);
-        sampler.resolve_names(&mut c, candidates, false, &[], executables);
+        let mut c = fixture(&mut sampler, &[], PREFIX);
+        sampler.resolve_names(&mut c, false, &[], executables);
         assert!(sampler.names.is_empty());
     }
 
@@ -693,9 +712,9 @@ mod tests {
         let ids = [(42, 1), (43, 2)];
         let mut sampler = Sampler::new();
         for all in [false, true] {
-            let (mut c, candidates) = fixture(&ids, PREFIX);
+            let mut c = fixture(&mut sampler, &ids, PREFIX);
             let suffix = if all { "new" } else { "old" };
-            let paths = sampler.resolve_names(&mut c, candidates, all, &ids[..1], |batch| {
+            let paths = sampler.resolve_names(&mut c, all, &ids[..1], |batch| {
                 assert_eq!(batch.len(), 2);
                 batch
                     .iter()

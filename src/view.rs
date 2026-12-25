@@ -107,7 +107,7 @@ impl State {
                 Pid => compare(Some(a.pid), Some(b.pid), desc),
                 Parent => compare(Some(a.parent), Some(b.parent), desc),
                 Path => compare(path(a), path(b), desc),
-                Status => compare(Some(&a.status), Some(&b.status), desc),
+                Status => compare(Some(a.status), Some(b.status), desc),
                 Cpu => compare(a.cpu, b.cpu, desc),
                 Memory => compare(a.rss, b.rss, desc),
                 Runtime => compare(a.runtime, b.runtime, desc),
@@ -231,6 +231,17 @@ fn label(value: impl Into<String>, color: u32) -> El {
         .color(Color::srgb(color))
 }
 
+pub(super) const METRICS: [&str; 4] = ["CPU", "Memory", "Storage", "Network"];
+
+fn metric_button(el: El, name: &'static str, active: bool, source: &str) -> El {
+    el.key(format!("{source}-{name}"))
+        .role("button")
+        .label(format!("{name} {source}"))
+        .a11y_selected(active)
+        .focusable(true)
+        .on_press(move |s: &mut State| s.metric = name)
+}
+
 fn titlebar(p: &Palette, s: &State, inset: f32, width: f32) -> El {
     let (status, color) = if s.error.is_some() {
         (
@@ -249,6 +260,39 @@ fn titlebar(p: &Palette, s: &State, inset: f32, width: f32) -> El {
         ("Live", p.running)
     };
     let action = if s.paused { "Resume" } else { "Pause" };
+    let available = width - inset;
+    let mut views = row().center_y().grow(1.0);
+    if available >= 725.0 {
+        for name in METRICS {
+            let active = s.metric == name;
+            let tab = row()
+                .center()
+                .h(26.0)
+                .px(8.0)
+                .radius(6.0)
+                .fill(Color::srgb(if active { p.selected } else { p.surface }))
+                .child(small(name, if active { p.text } else { p.muted }));
+            views = views.child(metric_button(tab, name, active, "selector"));
+        }
+    } else if available >= 540.0 {
+        views = views.child(
+            row()
+                .key("cycle-metric")
+                .role("button")
+                .label(format!("{} selected. Cycle metric", s.metric))
+                .focusable(true)
+                .center()
+                .h(26.0)
+                .px(8.0)
+                .radius(6.0)
+                .fill(Color::srgb(p.selected))
+                .child(small(format!("{} ↻", s.metric), p.text))
+                .on_press(|s: &mut State| {
+                    let i = METRICS.iter().position(|&m| m == s.metric).unwrap();
+                    s.metric = METRICS[(i + 1) % METRICS.len()];
+                }),
+        );
+    }
     row()
         .key("titlebar")
         .w_full()
@@ -265,7 +309,7 @@ fn titlebar(p: &Palette, s: &State, inset: f32, width: f32) -> El {
                 .font(TextStyle::new(16.0, 650.0))
                 .color(Color::srgb(p.text)),
         )
-        .child(row().grow(1.0))
+        .child(views)
         .child(row().w(7.0).h(7.0).radius(3.5).fill(Color::srgb(color)))
         .child(label(status, p.secondary))
         .child(
@@ -286,7 +330,7 @@ fn titlebar(p: &Palette, s: &State, inset: f32, width: f32) -> El {
                 .child(small(format!("{}s ↻", s.interval_secs), p.accent))
                 .on_press(State::cycle_interval),
         )
-        .child(theme::switcher(p, s.theme, width < 730.0))
+        .child(theme::switcher(p, s.theme, available < 930.0))
         .child(
             row()
                 .key("pause")
@@ -425,7 +469,7 @@ pub fn window(state: &State, cx: &mut Cx<State>) -> El {
         && height >= min_height
     {
         let detailed = width >= 1040.0 && height >= 510.0;
-        root = root.child(overview::summary(p, capture, detailed));
+        root = root.child(overview::summary(p, capture, detailed, state.metric));
     }
     root = root
         .child(toolbar(p, state, width))
@@ -496,7 +540,7 @@ mod tests {
             cpu,
             rss: Some(100 - i as u64),
             runtime: None,
-            status: "Running".into(),
+            status: "Running",
         })
         .collect();
         Capture {
@@ -513,6 +557,38 @@ mod tests {
         let mut s = State::new();
         s.apply((0, Ok(capture(0))));
         s
+    }
+
+    #[test]
+    fn selector_and_summary_share_selection() {
+        let mut rt =
+            rune::Runtime::new(state(), window, (1160.0, 740.0), rune::Env::new(true, 1.0));
+        rt.frame(0.0);
+        assert_eq!(rt.state.metric, "CPU");
+        for source in ["summary", "selector", "cycle-metric"] {
+            let compact = source == "cycle-metric";
+            if compact {
+                rt = rune::Runtime::new(state(), window, (720.0, 480.0), rune::Env::new(true, 1.0));
+                rt.frame(0.0);
+            }
+            for name in ["Memory", "Storage", "Network", "CPU"] {
+                let key = if compact {
+                    source.to_string()
+                } else {
+                    format!("{source}-{name}")
+                };
+                let [x, y, w, h] = rt
+                    .elements()
+                    .into_iter()
+                    .find(|e| e.key.as_deref() == Some(&key))
+                    .unwrap()
+                    .rect;
+                rt.pointer_down(x + w / 2.0, y + h / 2.0);
+                rt.pointer_up(x + w / 2.0, y + h / 2.0);
+                rt.frame(1.0 / 60.0);
+                assert_eq!(rt.state.metric, name, "{key}");
+            }
+        }
     }
 
     #[test]

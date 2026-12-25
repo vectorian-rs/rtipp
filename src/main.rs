@@ -43,6 +43,7 @@ struct State {
     pins: std::collections::HashSet<Identity>,
     monitor_error: bool,
     theme: view::Theme,
+    metric: &'static str,
     font_size: u8,
     query: TextEdit,
     column: Column,
@@ -68,6 +69,7 @@ impl State {
             monitor_error: false,
             latest: Arc::default(),
             theme: view::Theme::Midnight,
+            metric: view::METRICS[0],
             font_size: view::DEFAULT_SIZE,
             query: TextEdit::new(""),
             column: Column::Cpu,
@@ -278,5 +280,6 @@ fn main() {
     })
     .color_scheme(rune::ColorScheme::Dark)
     .titlebar(rune::Titlebar::new(view::TITLE_HEIGHT))
+    .tab_visits_controls(true)
     .run();
 }
