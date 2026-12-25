@@ -79,11 +79,11 @@ pub struct Row {
 
 pub type Identity = (u32, u64);
 
-pub type Paths = HashMap<Identity, String>;
+pub type Paths = HashMap<Identity, Box<str>>;
 
 impl Sampler {
     pub fn executables(&mut self, ids: &[Identity]) -> Paths {
-        let mut paths = Paths::new();
+        let mut paths = Paths::with_capacity(ids.len());
         let mut path = [0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
         for &(pid, start) in ids {
             // SAFETY: proc_pidpath writes at most the supplied buffer size.
@@ -93,7 +93,7 @@ impl Sampler {
             if n > 0
                 && let Some(bytes) = path.get(..n as usize)
             {
-                paths.insert((pid, start), String::from_utf8_lossy(bytes).into_owned());
+                paths.insert((pid, start), String::from_utf8_lossy(bytes).into());
             }
         }
         if paths.is_empty() {
@@ -112,16 +112,17 @@ impl Sampler {
                 &mut self.processes,
             )
         };
-        infos
-            .unwrap_or_default()
-            .iter()
-            .filter_map(|info| {
-                let start = (info.seconds as u64)
-                    .checked_mul(1_000_000)?
-                    .checked_add(info.micros as u64)?;
-                paths.remove_entry(&(info.pid as u32, start))
-            })
-            .collect()
+        let Some(infos) = infos else {
+            return Paths::new();
+        };
+        let mut verified = Paths::with_capacity(paths.len());
+        verified.extend(infos.iter().filter_map(|info| {
+            let start = (info.seconds as u64)
+                .checked_mul(1_000_000)?
+                .checked_add(info.micros as u64)?;
+            paths.remove_entry(&(info.pid as u32, start))
+        }));
+        verified
     }
 }
 
@@ -723,8 +724,8 @@ mod tests {
         let paths = sampler.resolve_names(&mut c, false, &[], |_, batch| {
             assert_eq!(batch.len(), 2);
             Paths::from([
-                (ids[0], format!("/Example/{PREFIX}Zulu")),
-                (ids[1], format!("/Example/{PREFIX}Alpha")),
+                (ids[0], format!("/Example/{PREFIX}Zulu").into()),
+                (ids[1], format!("/Example/{PREFIX}Alpha").into()),
             ])
         });
         assert!(paths.is_empty());
@@ -749,7 +750,7 @@ mod tests {
                 s.resolve_names(&mut c, false, &[], |_, batch| {
                     assert_eq!(batch, expected);
                     suffix
-                        .map(|x| Paths::from([(id, format!("/Example/{prefix}{x}"))]))
+                        .map(|x| Paths::from([(id, format!("/Example/{prefix}{x}").into())]))
                         .unwrap_or_default()
                 });
                 assert!(s.candidates.is_empty());
@@ -786,7 +787,7 @@ mod tests {
                 assert_eq!(batch.len(), 2);
                 batch
                     .iter()
-                    .map(|&id| (id, format!("/Example/{PREFIX}{suffix}")))
+                    .map(|&id| (id, format!("/Example/{PREFIX}{suffix}").into()))
                     .collect()
             });
             assert!(paths.contains_key(&ids[0]));
@@ -819,7 +820,7 @@ mod tests {
             sampler
                 .executables(&[(row.pid, start)])
                 .get(&(row.pid, start))
-                .is_some_and(|p| std::path::Path::new(&p).is_absolute())
+                .is_some_and(|p| std::path::Path::new(p.as_ref()).is_absolute())
         );
         assert_eq!(sampler.processes.as_ptr(), buffer);
         assert_eq!(sampler.processes.len(), 1);

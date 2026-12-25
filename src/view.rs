@@ -65,7 +65,7 @@ impl State {
     }
 
     fn path(&self, r: &Row) -> Option<&str> {
-        self.paths.get(&(r.pid, r.start()?)).map(String::as_str)
+        self.paths.get(&(r.pid, r.start()?)).map(AsRef::as_ref)
     }
 
     fn toggle_column(&mut self, column: Column) {
