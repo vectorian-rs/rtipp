@@ -178,24 +178,27 @@ pub(super) fn summary(p: &Palette, capture: &crate::Capture, detailed: bool, sel
     let cpu = card(cpu_name, 240.0, 4.0, Some((capture.cpu, p.accent)));
     let mut memory_panel = card(memory_name, 160.0, 1.0, Some((ram, p.ram)));
     let strip = row().w_full().px(16.0).pt(10.0).gap(8.0);
-    if !detailed && show_network {
-        return strip
-            .child(cpu.min_w(110.0).child(meter(p, capture.cpu, p.accent)))
-            .child(memory_panel.min_w(138.0).child(meter(p, ram, p.ram)))
-            .child(network());
-    }
+    let gpu = &info.gpu;
     if !detailed {
+        let bar = |usage, color| {
+            row()
+                .w_full()
+                .h(if show_network { 5.0 } else { 19.0 })
+                .center_y()
+                .child(meter(p, usage, color))
+        };
+        let cpu = cpu.min_w(116.0).child(bar(capture.cpu, p.accent));
+        let gpu = panel(p, "GPU", 116.0, 1.0, Some((gpu.usage, p.accent)))
+            .child(bar(gpu.usage, p.accent));
+        if show_network {
+            return strip
+                .child(col().grow(4.0).min_w(116.0).gap(4.0).child(cpu).child(gpu))
+                .child(memory_panel.min_w(138.0).child(bar(ram, p.ram)))
+                .child(network());
+        }
         return strip
-            .child(
-                cpu.child(
-                    row()
-                        .w_full()
-                        .h(20.0)
-                        .center_y()
-                        .child(meter(p, capture.cpu, p.accent)),
-                ),
-            )
-            .child(memory_panel.child(stat(
+            .child(cpu)
+            .child(memory_panel.min_w(210.0).child(stat(
                 p,
                 "Used",
                 format!(
@@ -203,7 +206,8 @@ pub(super) fn summary(p: &Palette, capture: &crate::Capture, detailed: bool, sel
                     capture.used as f64 / (1 << 30) as f64,
                     capture.total as f64 / (1 << 30) as f64
                 ),
-            )));
+            )))
+            .child(gpu);
     }
     let cpu = cpu.child(core_grid(p, &info.cores));
     let storage_pct = info
@@ -243,12 +247,37 @@ pub(super) fn summary(p: &Palette, capture: &crate::Capture, detailed: bool, sel
                 .map_or_else(|| "—".into(), |v| format!("{:.2}", v[i])),
         ));
     }
-    strip
+    let strip = strip
         .child(cpu)
         .child(memory_panel.child(stat(p, "Available", memory(info.available))))
         .child(storage)
         .child(network())
-        .child(system)
+        .child(system);
+    let cores = gpu.cores.map_or_else(|| "—".into(), |n| n.to_string());
+    let shared = gpu.shared.map_or_else(|| "—".into(), memory);
+    let gpu = row()
+        .w_full()
+        .h(34.0)
+        .px(12.0)
+        .gap(12.0)
+        .center_y()
+        .radius(10.0)
+        .fill(Color::srgb(p.surface))
+        .border(1.0, Color::srgb(p.border))
+        .child(label("GPU", p.text))
+        .child(small(gpu.model.as_deref().unwrap_or("—"), p.muted))
+        .child(small(format!("Cores {cores}"), p.muted))
+        .child(meter(p, gpu.usage, p.accent))
+        .child(small(
+            percent(gpu.usage),
+            gpu.usage.map_or(p.muted, |v| system_color(p, v, p.accent)),
+        ))
+        .child(small(format!("Shared RAM {shared}"), p.text));
+    col()
+        .w_full()
+        .gap(8.0)
+        .child(strip)
+        .child(row().w_full().px(16.0).child(gpu))
 }
 
 #[cfg(test)]
@@ -262,26 +291,61 @@ mod tests {
         assert_eq!(rate(1048576.0), "1.0 MiB/s");
     }
 
+    fn preview(
+        metric: &'static str,
+        overview: crate::sample::Overview,
+        size: (f32, f32),
+        font: u8,
+    ) -> rune::Runtime<State> {
+        let mut state = State::new();
+        state.paused = true;
+        state.metric = metric;
+        state.font_size = font;
+        state.capture = Some(crate::Capture {
+            at: std::time::UNIX_EPOCH,
+            cpu: None,
+            used: 0,
+            total: 0,
+            rows: vec![],
+            overview,
+        });
+        let mut rt = rune::Runtime::new(state, window, size, rune::Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt
+    }
+
+    #[test]
+    fn gpu_shows_shared_bytes_and_keeps_usage_beside_network_at_max_zoom() {
+        let mut info = crate::sample::Overview::default();
+        info.gpu.shared = Some(2 << 30);
+        let wide = preview("CPU", info, (1160.0, 740.0), DEFAULT_SIZE).elements();
+        for value in ["GPU", "Cores —", "Shared RAM 2.00 GiB"] {
+            assert!(wide.iter().any(|e| e.text.as_deref() == Some(value)));
+        }
+        let mut info = crate::sample::Overview::default();
+        info.gpu.usage = Some(100.0);
+        let narrow = preview("Network", info, (720.0, 520.0), 20).elements();
+        for value in ["GPU", "100.0%", "Network · System-wide"] {
+            let el = narrow
+                .iter()
+                .find(|e| e.text.as_deref() == Some(value))
+                .unwrap();
+            assert!(el.rect[0] + el.rect[2] <= 540.0);
+        }
+    }
+
     #[test]
     fn network_detail_follows_selection_and_frozen_rates() {
         let card = |metric, rates| {
-            let mut state = State::new();
-            state.paused = true;
-            state.metric = metric;
-            state.capture = Some(crate::Capture {
-                at: std::time::UNIX_EPOCH,
-                cpu: None,
-                used: 0,
-                total: 0,
-                rows: vec![],
-                overview: crate::sample::Overview {
+            let rt = preview(
+                metric,
+                crate::sample::Overview {
                     rates,
                     ..Default::default()
                 },
-            });
-            let mut rt =
-                rune::Runtime::new(state, window, (720.0, 360.0), rune::Env::new(true, 1.0));
-            rt.frame(0.0);
+                (720.0, 360.0),
+                DEFAULT_SIZE,
+            );
             rt.elements()
                 .into_iter()
                 .find(|e| e.key.as_deref() == Some("summary-Network"))
