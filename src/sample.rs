@@ -506,7 +506,7 @@ fn counters() -> Option<Counters> {
 }
 
 fn rates(old: &Counters, new: &Counters, seconds: f64) -> Option<(f64, f64)> {
-    if new.is_empty() || new.len() != old.len() || seconds <= 0.0 {
+    if new.is_empty() || new.len() != old.len() || seconds <= 0.0 || !seconds.is_finite() {
         return None;
     }
     let (mut rx, mut tx) = (0.0, 0.0);
@@ -676,7 +676,17 @@ mod tests {
         assert_eq!(rates(&new, &new, 1.0), Some((0.0, 0.0)));
         assert_eq!(rates(&new, &old, 1.0), None);
         assert_eq!(rates(&Counters::new(), &new, 1.0), None);
-        assert_eq!(rates(&old, &new, 0.0), None);
+        let replaced = Counters::from([(a, (110, 30)), ([3; libc::IFNAMSIZ], (3, 5))]);
+        assert_eq!(rates(&old, &replaced, 3.0), None);
+        for seconds in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            assert_eq!(rates(&old, &new, seconds), None);
+        }
+        for seconds in [3.0, 5.0, 10.0] {
+            assert_eq!(
+                rates(&old, &new, seconds),
+                Some((12.0 / seconds, 10.0 / seconds))
+            );
+        }
     }
 
     #[test]
