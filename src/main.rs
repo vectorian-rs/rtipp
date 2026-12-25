@@ -113,7 +113,10 @@ impl State {
         self.paths.clear();
         if let Some(tx) = &self.control {
             let ids = if self.show_path {
-                self.capture.as_ref().map(identities).unwrap_or_default()
+                self.capture
+                    .as_ref()
+                    .map(sample::identities)
+                    .unwrap_or_default()
             } else {
                 self.selected
                     .and_then(|(pid, start)| start.map(|start| (pid, start)))
@@ -182,13 +185,6 @@ impl State {
     }
 }
 
-fn identities(c: &Capture) -> Vec<Identity> {
-    c.rows
-        .iter()
-        .filter_map(|r| Some((r.pid, r.start?)))
-        .collect()
-}
-
 fn setup(s: &mut State, wake: rune::Waker) {
     let (tx, rx) = mpsc::channel();
     s.control = Some(tx);
@@ -206,7 +202,7 @@ fn setup(s: &mut State, wake: rune::Waker) {
                 Some(at) => rx.recv_timeout(at.saturating_duration_since(Instant::now())),
                 None => rx.recv().map_err(|_| mpsc::RecvTimeoutError::Disconnected),
             };
-            let reading = match command {
+            let (reading, paths) = match command {
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
                 Ok(Command::OpenMonitor) => {
                     let result = std::process::Command::new("/usr/bin/open")
@@ -245,30 +241,28 @@ fn setup(s: &mut State, wake: rune::Waker) {
                     if ids.is_empty() {
                         continue;
                     }
-                    None
+                    (None, Some(sample::executables(&ids)))
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => {
-                    let result = sampler.capture();
+                    let result = sampler.capture(all_paths, &ids);
                     let at = next.unwrap() + interval;
                     next = Some(if at <= Instant::now() {
                         Instant::now() + interval
                     } else {
                         at
                     });
-                    Some((generation, result))
+                    match result {
+                        Ok((capture, paths)) => (Some((generation, Ok(capture))), Some(paths)),
+                        Err(error) => (Some((generation, Err(error))), None),
+                    }
                 }
             };
-            if all_paths && let Some((_, Ok(c))) = &reading {
-                ids = identities(c);
-            }
-            let paths = (!ids.is_empty() && !matches!(reading, Some((_, Err(_)))))
-                .then(|| (inspection, sample::executables(&ids)));
             let mut slot = latest.lock().unwrap();
             slot.paths_from_capture = reading.is_some();
             if reading.is_some() {
                 slot.reading = reading;
             }
-            slot.paths = paths;
+            slot.paths = paths.map(|paths| (inspection, paths));
             drop(slot);
             wake();
         }
