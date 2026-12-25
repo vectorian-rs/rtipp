@@ -37,12 +37,40 @@ fn storage() -> Option<(u64, u64)> {
     (total > 0 && available <= total).then_some((total, available))
 }
 
+pub enum ProcessName {
+    Inline { bytes: [u8; 32], len: u8 },
+    Long(Box<str>),
+}
+
+impl From<&str> for ProcessName {
+    fn from(name: &str) -> Self {
+        let mut bytes = [0; 32];
+        if name.len() > bytes.len() {
+            return Self::Long(name.into());
+        }
+        bytes[..name.len()].copy_from_slice(name.as_bytes());
+        Self::Inline {
+            bytes,
+            len: name.len() as u8,
+        }
+    }
+}
+
+impl ProcessName {
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Inline { bytes, len } => std::str::from_utf8(&bytes[..*len as usize]).unwrap(),
+            Self::Long(name) => name,
+        }
+    }
+}
+
 pub struct Row {
     pub pid: u32,
     pub parent: u32,
     pub uid: u32,
     pub start: Option<u64>, // Unix microseconds, also used for selection identity.
-    pub name: String,
+    pub name: ProcessName,
     pub status: &'static str,
     pub cpu: Option<f32>,
     pub rss: Option<u64>,
@@ -276,8 +304,8 @@ impl Sampler {
                 }
             });
             capture.rows[index].name = match &cached.name {
-                Some(name) => name.to_string(),
-                None => String::from_utf8_lossy(raw).into_owned(),
+                Some(name) => name.as_ref().into(),
+                None => String::from_utf8_lossy(raw).as_ref().into(),
             };
         }
         if all {
@@ -341,7 +369,7 @@ impl Row {
             prefix[..raw.len()].copy_from_slice(raw);
             candidates.insert(id, (index, prefix));
         } else {
-            self.name = String::from_utf8_lossy(raw).into_owned();
+            self.name = String::from_utf8_lossy(raw).as_ref().into();
         }
     }
 
@@ -359,7 +387,7 @@ impl Row {
             pid: pid as u32,
             parent,
             uid,
-            name: String::new(),
+            name: "".into(),
             status,
             start: None,
             runtime: None,
@@ -537,7 +565,7 @@ mod tests {
     fn restricted_process() {
         let mut row = Row::new(42, 1, 501, 4);
         row.set_name(&[], b"example\0", &mut Candidates::new(), 0);
-        assert_eq!(row.name, "example");
+        assert_eq!(row.name.as_str(), "example");
         assert_eq!(row.status, "Stopped");
         assert!(row.start.is_none() && row.runtime.is_none());
         assert!(row.cpu.is_none() && row.rss.is_none());
@@ -553,6 +581,18 @@ mod tests {
         assert!(row.cpu.is_none() && row.rss.is_none());
         row.set_start(2, 1, 2_000_000);
         assert_eq!(row.runtime, None);
+    }
+
+    #[test]
+    fn inline_names_preserve_utf8_at_the_byte_limit() {
+        let short = "é".repeat(16);
+        let long = format!("{short}x");
+        let a = ProcessName::from(short.as_str());
+        let b = ProcessName::from(long.as_str());
+        assert!(matches!(a, ProcessName::Inline { .. }));
+        assert!(matches!(b, ProcessName::Long(_)));
+        assert_eq!(a.as_str(), short);
+        assert_eq!(b.as_str(), long);
     }
 
     #[test]
@@ -629,7 +669,7 @@ mod tests {
         let mut candidates = Candidates::new();
         row.set_name(PREFIX.as_bytes(), &[], &mut candidates, 0);
         assert!(candidates.is_empty());
-        assert_eq!(row.name, PREFIX);
+        assert_eq!(row.name.as_str(), PREFIX);
     }
 
     #[test]
@@ -641,10 +681,10 @@ mod tests {
         let mut raw = [b'x'; 32];
         raw[31] = 0xc3;
         row.set_name(&raw, &[], &mut sampler.candidates, 0);
-        assert_eq!(row.name.capacity(), 0);
+        assert!(row.name.as_str().is_empty());
         capture.rows.push(row);
         sampler.resolve_names(&mut capture, false, &[], |_| Paths::new());
-        assert_eq!(capture.rows[0].name, String::from_utf8_lossy(&raw));
+        assert_eq!(capture.rows[0].name.as_str(), String::from_utf8_lossy(&raw));
     }
 
     #[test]
@@ -686,7 +726,7 @@ mod tests {
                 });
                 assert!(s.candidates.is_empty());
                 assert_eq!(s.candidates.capacity(), capacity);
-                c.rows.remove(0).name
+                c.rows[0].name.as_str().to_owned()
             };
         let full = format!("{PREFIX}one");
         assert_eq!(run(&mut sampler, id, PREFIX, &[id], Some("one")), full);
@@ -723,7 +763,7 @@ mod tests {
             });
             assert!(paths.contains_key(&ids[0]));
             assert_eq!(paths.contains_key(&ids[1]), all);
-            assert!(c.rows.iter().all(|r| r.name.ends_with(suffix)));
+            assert!(c.rows.iter().all(|r| r.name.as_str().ends_with(suffix)));
         }
     }
 
@@ -742,7 +782,7 @@ mod tests {
         assert!(first.overview.rates.is_none());
         let row = own(&first);
         assert!(row.start.is_some() && row.runtime.is_some() && row.rss.is_some_and(|v| v > 0));
-        assert!(!row.name.is_empty() && !row.status.is_empty());
+        assert!(!row.name.as_str().is_empty() && !row.status.is_empty());
         assert_eq!(row.uid, unsafe { libc::geteuid() });
         assert_eq!(row.parent, unsafe { libc::getppid() } as u32);
         let start = row.start.unwrap();

@@ -143,7 +143,9 @@ fn process(p: &Palette, s: &State, i: usize) -> El {
     let runtime = r.runtime.map_or_else(|| "—".into(), duration);
     let mut description = format!(
         "{}, PID {}, {}, CPU {cpu}, resident memory {rss}, runtime {runtime}",
-        r.name, r.pid, r.status
+        r.name.as_str(),
+        r.pid,
+        r.status
     );
     if s.show_parent {
         description.push_str(&format!(", parent PID {}", r.parent));
@@ -179,7 +181,7 @@ fn process(p: &Palette, s: &State, i: usize) -> El {
     };
     for (column, _, width, growth) in s.columns() {
         let value = match column {
-            Name => r.name.clone(),
+            Name => r.name.as_str().to_owned(),
             Pid => r.pid.to_string(),
             Parent => r.parent.to_string(),
             Path => s.path(r).unwrap_or("—").to_owned(),
@@ -236,10 +238,11 @@ fn action(p: &Palette, key: &'static str, title: &'static str) -> El {
 
 pub(super) fn details(p: &Palette, s: &State, r: &Row) -> El {
     let path = s.path(r);
+    let reported = r.name.as_str();
     let name = path
         .and_then(|p| p.rsplit('/').next())
-        .filter(|file| file.starts_with(&r.name) && matches!(r.name.len(), 15 | 16 | 31 | 32))
-        .unwrap_or(&r.name);
+        .filter(|file| file.starts_with(reported) && matches!(reported.len(), 15 | 16 | 31 | 32))
+        .unwrap_or(reported);
     let mut heading = row().w_full().gap(16.0).center_y().child(
         label(name, p.text)
             .grow(1.0)

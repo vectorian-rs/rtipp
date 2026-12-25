@@ -95,7 +95,7 @@ impl State {
         self.order.extend((0..rows.len()).filter(|&i| {
             query.is_empty()
                 || Some(rows[i].pid) == pid
-                || rows[i].name.to_lowercase().contains(&query)
+                || rows[i].name.as_str().to_lowercase().contains(&query)
         }));
         let desc = self.descending;
         let paths = &self.paths;
@@ -103,7 +103,7 @@ impl State {
         self.order.sort_unstable_by(|&i, &j| {
             let (a, b) = (&rows[i], &rows[j]);
             match self.column {
-                Name => compare(Some(&a.name), Some(&b.name), desc),
+                Name => compare(Some(a.name.as_str()), Some(b.name.as_str()), desc),
                 Pid => compare(Some(a.pid), Some(b.pid), desc),
                 Parent => compare(Some(a.parent), Some(b.parent), desc),
                 Path => compare(path(a), path(b), desc),
