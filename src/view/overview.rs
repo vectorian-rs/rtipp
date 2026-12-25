@@ -135,11 +135,20 @@ fn capacity(p: &Palette, card: El, usage: Option<f32>, color: u32, values: Optio
     card
 }
 
-pub(super) fn summary(p: &Palette, capture: &crate::Capture, detailed: bool) -> El {
+pub(super) fn summary(p: &Palette, capture: &crate::Capture, detailed: bool, selected: &str) -> El {
+    let [cpu_name, memory_name, storage_name, network_name] = METRICS;
+    let card = |name, width, growth, usage| {
+        let active = selected == name;
+        let mut el = panel(p, name, width, growth, usage);
+        if active {
+            el = el.border(2.0, Color::srgb(p.accent));
+        }
+        metric_button(el, name, active, "summary")
+    };
     let info = &capture.overview;
     let ram = (capture.total > 0).then(|| capture.used as f32 * 100.0 / capture.total as f32);
-    let cpu = panel(p, "CPU usage", 240.0, 4.0, Some((capture.cpu, p.accent)));
-    let mut memory_panel = panel(p, "Memory", 160.0, 1.0, Some((ram, p.ram)));
+    let cpu = card(cpu_name, 240.0, 4.0, Some((capture.cpu, p.accent)));
+    let mut memory_panel = card(memory_name, 160.0, 1.0, Some((ram, p.ram)));
     let strip = row().w_full().px(16.0).pt(10.0).gap(8.0);
     if !detailed {
         return strip
@@ -166,7 +175,7 @@ pub(super) fn summary(p: &Palette, capture: &crate::Capture, detailed: bool) -> 
     let storage_pct = info
         .storage
         .map(|(total, free)| (total - free) as f32 * 100.0 / total as f32);
-    let mut storage = panel(p, "Storage", 160.0, 1.0, Some((storage_pct, p.accent)));
+    let mut storage = card(storage_name, 160.0, 1.0, Some((storage_pct, p.accent)));
     memory_panel = capacity(
         p,
         memory_panel,
@@ -200,7 +209,7 @@ pub(super) fn summary(p: &Palette, capture: &crate::Capture, detailed: bool) -> 
                 .map_or_else(|| "—".into(), |v| format!("{:.2}", v[i])),
         ));
     }
-    let network = panel(p, "Network I/O", 184.0, 1.0, None)
+    let network = card(network_name, 184.0, 1.0, None)
         .child(stat(
             p,
             "↓ Receive",
@@ -215,8 +224,8 @@ pub(super) fn summary(p: &Palette, capture: &crate::Capture, detailed: bool) -> 
         .child(cpu)
         .child(memory_panel.child(stat(p, "Available", memory(info.available))))
         .child(storage)
-        .child(system)
         .child(network)
+        .child(system)
 }
 
 #[cfg(test)]

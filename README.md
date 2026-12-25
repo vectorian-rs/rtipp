@@ -8,7 +8,9 @@ Learning Rust GUI programming? [Follow a keystroke through Rune](#learn-rune-by-
 
 Open `rtipp.app`. If you're starting from source, follow the [build instructions](docs/BUILD.md).
 
-1. **Find a busy process.** The table starts sorted by CPU. Click **Memory** to see the largest processes first, or click the same heading again to reverse the order.
+Choose **CPU**, **Memory**, **Storage** or **Network** next to the title, or click the matching summary card. Both highlight the same metric. In a narrow window, click the metric marked **↻** to cycle through them. This selection doesn't change the process table.
+
+1. **Find a busy process.** The table starts sorted by CPU. Click the **Memory** column heading to see the largest processes first, or click the same heading again to reverse the order.
 2. **Narrow the list.** Press **⌘F** and type part of a name or an exact process ID (PID). Search filters the table, but the summary still describes the whole Mac.
 3. **Follow a process.** Select a row to see its executable path, parent PID and other details. Choose **Pin to top**, then clear the search. The process stays above unpinned rows even as the table reorders. Pins last for the session.
 4. **Inspect a moment in time.** Choose **Pause** to freeze the readings. You can still search and sort. Choose **Resume** to start taking fresh samples.
