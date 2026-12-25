@@ -3,13 +3,22 @@
 From the repository root with Bun and Rust nightly:
 
 ```sh
-bun scripts/ast-map/map.ts 84c3d89  # omit the revision for committed HEAD
+bun scripts/ast-map/map.ts --self-check
+bun scripts/ast-map/map.ts                # snapshot of HEAD, or pass a revision
+bun scripts/ast-map/map.ts --compare      # PR: merge base of origin/main and HEAD → HEAD
 open target/ast-map/index.html
 ```
 
-Each run replaces the offline chart (includes source) and `target/ast-map/summary.json` (counts, file locations, commit and compiler only). `cargo clean` removes both outputs, not the generator. Save both revisions’ JSON separately if comparing. Use the same compiler and script and compare by file and function, not line number.
+Use `--compare [base [head]]` with committed revisions, not working-tree edits. Fetch the base first. For an example with changes, run `bun scripts/ast-map/map.ts --compare 84c3d89 dfb64cf`. Both sides use the same Rust nightly. The script reads Git blobs, not a checkout or build of either revision.
 
-The seven selected functions are not a crate total. Nodes count statements and expressions before macro expansion. Depth starts at zero at the function. Structure hides repetitive receivers in method chains; controls count `if`, `match`, `for`, `while` and `loop`, not all branches or exits. Check: at `84c3d89` with nightly `0d885462f`, `filter` has 9 nodes, depths 3/1/0 (syntax/structure/control) and no closures. The extractor assumes rustfmt-style function boundaries and nightly debug formatting; recheck after toolchain changes.
+Each run replaces two local outputs under `target/ast-map/`:
+
+- `index.html` embeds the source. Pick a function or click a summary row. Before/After switches between available revisions. Changed values show before → after.
+- `summary.json` contains compiler, full revision and head function metrics without bodies. Comparison adds the merge-base SHA and `changes` with available sides and signed deltas (after minus before). The terminal table shows deltas only in comparison mode.
+
+Match unique file + scope + function names. Line movement alone is ignored. Moves across files or scopes and renames appear as removal plus addition; ambiguous identities stay unpaired. Missing is not zero. Unchanged means identical metrics, not necessarily identical code.
+
+All tracked `.rs` files outside `neohtop/` are parsed before macro expansion or conditional compilation. Include function bodies, methods, nested functions and tests, not foreign declarations or macro-generated functions. Nodes count body statements and expressions. Depth starts at zero at the function. Structure hides repetitive receivers in method chains; controls count `if`, `match`, `for`, `while` and `loop`, not all branches or exits. Check: at `84c3d89` with nightly `0d885462f`, `filter` has 9 nodes, depths 3/1/0 (syntax/structure/control) and no closures. The extractor uses compiler spans and unstable nightly debug formatting; rerun the self-check after toolchain changes.
 
 ## Optimization agents
 

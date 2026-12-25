@@ -85,10 +85,27 @@
       opacity: 0.5;
       cursor: default;
     }
-    #files button {
+    #function {
+      max-width: 100%;
+    }
+    td {
+      white-space: nowrap;
+    }
+    tbody button {
+      background: none;
+      border: 0;
+      padding: 3px;
+      text-align: left;
+      overflow-wrap: anywhere;
       font:
         14px ui-monospace,
         monospace;
+    }
+    tbody small {
+      display: block;
+    }
+    tr.changed td strong {
+      color: #ffdd97;
     }
     .panel {
       padding: 18px;
@@ -152,6 +169,7 @@
       text-overflow: ellipsis;
     }
     #code {
+      margin-top: 18px;
       background: #121621;
       font:
         14px/1.65 ui-monospace,
@@ -199,11 +217,9 @@
       font-size: 14px;
       color: #c7cfe5;
     }
-    a {
-      color: #a7cdff;
-    }
     #summary {
-      overflow-x: auto;
+      max-height: min(40vh, 360px);
+      overflow: auto;
       margin-top: 18px;
     }
     table {
@@ -218,6 +234,9 @@
       border-bottom: 1px solid #34394a;
     }
     thead {
+      position: sticky;
+      top: 0;
+      background: #1a1e2b;
       color: #bfc7db;
     }
     th:first-child {
@@ -245,7 +264,11 @@
     Read down for nesting, across for source order. Width is the source span, including whitespace —
     never CPU time.
   </p>
-  <nav id="files" aria-label="Function"></nav>
+  <nav aria-label="Atlas selection">
+    <select id="function" aria-label="Function"></select>
+    <button id="before">Before</button><button id="after">After</button>
+    <small id="counts"></small>
+  </nav>
   <section class="panel">
     <div class="bar">
       <span
@@ -260,7 +283,6 @@
     <div id="brief"></div>
     <div id="graph"></div>
     <div id="inspect"></div>
-    <div id="code" tabindex="0" aria-label="Rust source"></div>
     <footer>
       <span>Hover or focus to locate source · Click to zoom · Escape to go back</span
       ><span id="pos"></span>
@@ -269,7 +291,7 @@
   <section class="panel" id="summary">
     <table>
       <caption>
-        Function summary · full functions, independent of zoom
+        Function summary · select a row to inspect the full function
       </caption>
       <thead>
         <tr>
@@ -290,15 +312,18 @@
       not as one score.
     </p>
   </section>
+  <div id="code" tabindex="0" aria-label="Rust source"></div>
   <details>
     <summary>How to read this chart &amp; limits</summary>
     <p>
-      Each function is parsed separately using rustc -Zunpretty=ast-tree, before macro expansion.
-      The overview keeps calls, bindings, assignments, closures and control constructs; it
-      suppresses method-call receivers in a chain. The detailed view keeps statement and expression
-      nodes, not types, patterns, token trees, or every compiler node. Control shows only if, match,
-      loop, while and for, not short-circuit operators, guards, let-else or possible exits. It is
-      not a complexity score or control-flow graph.
+      Each tracked Rust file outside neohtop is parsed using rustc -Zunpretty=ast-tree, before macro
+      expansion, including test modules. Comparisons show changes to counts, not all source edits. A
+      move or rename appears as removal and addition. The overview keeps calls, bindings,
+      assignments, closures and control constructs; it suppresses method-call receivers in a chain.
+      The detailed view keeps statement and expression nodes, not types, patterns, token trees, or
+      every compiler node. Control shows only if, match, loop, while and for, not short-circuit
+      operators, guards, let-else or possible exits. It is not a complexity score or control-flow
+      graph.
     </p>
     <p>
       Each rectangle covers its compiler span in Unicode scalar positions, not rendered pixel
@@ -308,7 +333,7 @@
     </p>
   </details>
   <script>
-    const { rev, compiler, functions: data } = ATLAS_DATA;
+    const { rev, base, compiler, rows } = ATLAS_DATA;
     const g = (id) => document.getElementById(id),
       E = (tag) => document.createElement(tag),
       palette = {
@@ -320,23 +345,61 @@
         Other: "#a9b5ce",
       };
     g("version").textContent =
-      rev.slice(0, 7) + " · Rust 2024 · " + compiler + " · offline snapshot";
-    for (const { name, stats } of data) {
+      (base ? base.slice(0, 7) + " → " : "") +
+      rev.slice(0, 7) +
+      " · Rust 2024 · " +
+      compiler +
+      " · offline";
+    const picker = g("function");
+    g("before").hidden = g("after").hidden = !base;
+    const count = (status) => rows.filter((r) => r.status === status).length;
+    g("counts").textContent = base
+      ? ["changed", "added", "removed", "ambiguous", "unchanged"]
+          .map((s) => count(s) + " " + s)
+          .join(" · ")
+      : rows.length + " functions";
+    rows.sort((a, b) => Number(a.status === "unchanged") - Number(b.status === "unchanged"));
+    for (const [i, { before, after, status, delta }] of rows.entries()) {
+      const fn = after ?? before,
+        name = [fn.scope, fn.name].filter(Boolean).join("::") + "()";
+      const label =
+        fn.path +
+        ":" +
+        fn.line +
+        (status ? " · " + status : "") +
+        (status === "ambiguous" ? (after ? " after" : " before") : "");
+      picker.add(new Option(name + " — " + label, i));
       const tr = E("tr"),
-        th = E("th");
+        th = E("th"),
+        link = E("button"),
+        caption = E("small");
+      tr.className = status;
       th.scope = "row";
-      th.textContent = name + "()";
+      link.textContent = name;
+      caption.textContent = label;
+      link.append(caption);
+      link.onclick = () => {
+        picker.selectedIndex = i;
+        load();
+        g("code").focus();
+        g("code").scrollIntoView({ block: "nearest" });
+      };
+      th.append(link);
       tr.append(th);
-      for (const value of [
-        stats.nodes,
-        stats.syntaxDepth,
-        stats.structureDepth,
-        stats.controls,
-        stats.controlDepth,
-        stats.closures,
+      for (const key of [
+        "nodes",
+        "syntaxDepth",
+        "structureDepth",
+        "controls",
+        "controlDepth",
+        "closures",
       ]) {
         const td = E("td");
-        td.textContent = value;
+        if (delta?.[key]) {
+          const change = E("strong");
+          change.textContent = before.stats[key] + " → " + after.stats[key];
+          td.append(change);
+        } else td.textContent = fn.stats[key];
         tr.append(td);
       }
       g("stats").append(tr);
@@ -353,25 +416,24 @@
       b.append(box, k);
       g("legend").append(b);
     }
-    for (const item of data) {
-      const b = E("button");
-      b.textContent = item.name + "()";
-      b.onclick = () => load(item);
-      g("files").append(b);
-    }
-    function load(item) {
-      f = item;
-      Array.from(g("stats").rows).forEach((row, i) =>
-        row.classList.toggle("current", item === data[i]),
+    picker.onchange = () => load();
+    g("before").onclick = () => load("before");
+    g("after").onclick = () => load("after");
+    function load(side) {
+      const row = rows[picker.selectedIndex];
+      f = side ? row[side] : (row.after ?? row.before);
+      for (const key of ["before", "after"]) {
+        g(key).disabled = !row[key];
+        g(key).setAttribute("aria-pressed", String(f === row[key]));
+      }
+      Array.from(g("stats").rows).forEach((tr, i) =>
+        tr.classList.toggle("current", i === picker.selectedIndex),
       );
       chars = Array.from(f.src);
       lines = [0];
       chars.forEach((c, i) => {
         if (c === "\n") lines.push(i + 1);
       });
-      Array.from(g("files").children).forEach((b, i) =>
-        b.setAttribute("aria-pressed", String(item === data[i])),
-      );
       g("code").replaceChildren(...lines.map(() => E("div")));
       g("code").scrollTop = 0;
       reset();
@@ -496,6 +558,6 @@
       if (e.key === "Escape") back();
     };
     window.onresize = draw;
-    load(data[0]);
+    load();
   </script>
 </html>
