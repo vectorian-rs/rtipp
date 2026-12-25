@@ -81,40 +81,48 @@ pub type Identity = (u32, u64);
 
 pub type Paths = HashMap<Identity, String>;
 
-pub fn executables(ids: &[Identity]) -> Paths {
-    let mut paths = Paths::new();
-    let mut path = [0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
-    for &(pid, start) in ids {
-        // SAFETY: proc_pidpath writes at most the supplied buffer size.
-        let n =
-            unsafe { libc::proc_pidpath(pid as i32, path.as_mut_ptr().cast(), path.len() as u32) };
-        if n > 0
-            && let Some(bytes) = path.get(..n as usize)
-        {
-            paths.insert((pid, start), String::from_utf8_lossy(bytes).into_owned());
+impl Sampler {
+    pub fn executables(&mut self, ids: &[Identity]) -> Paths {
+        let mut paths = Paths::new();
+        let mut path = [0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+        for &(pid, start) in ids {
+            // SAFETY: proc_pidpath writes at most the supplied buffer size.
+            let n = unsafe {
+                libc::proc_pidpath(pid as i32, path.as_mut_ptr().cast(), path.len() as u32)
+            };
+            if n > 0
+                && let Some(bytes) = path.get(..n as usize)
+            {
+                paths.insert((pid, start), String::from_utf8_lossy(bytes).into_owned());
+            }
         }
+        if paths.is_empty() {
+            return paths;
+        }
+        // Verify identities after lookup, in one snapshot even for the full column.
+        let (kind, pid) = if let [id] = ids {
+            (libc::KERN_PROC_PID, id.0 as i32)
+        } else {
+            (libc::KERN_PROC_ALL, 0)
+        };
+        // SAFETY: both queries return arm64 kinfo_proc records.
+        let infos = unsafe {
+            records(
+                &mut [libc::CTL_KERN, libc::KERN_PROC, kind, pid],
+                &mut self.processes,
+            )
+        };
+        infos
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|info| {
+                let start = (info.seconds as u64)
+                    .checked_mul(1_000_000)?
+                    .checked_add(info.micros as u64)?;
+                paths.remove_entry(&(info.pid as u32, start))
+            })
+            .collect()
     }
-    if paths.is_empty() {
-        return paths;
-    }
-    // Verify identities after lookup, in one snapshot even for the full column.
-    let (kind, pid) = if let [id] = ids {
-        (libc::KERN_PROC_PID, id.0 as i32)
-    } else {
-        (libc::KERN_PROC_ALL, 0)
-    };
-    // SAFETY: both queries return arm64 kinfo_proc records.
-    let infos = unsafe { records::<Kinfo>(&mut [libc::CTL_KERN, libc::KERN_PROC, kind, pid]) };
-    infos
-        .unwrap_or_default()
-        .into_iter()
-        .filter_map(|info| {
-            let start = (info.seconds as u64)
-                .checked_mul(1_000_000)?
-                .checked_add(info.micros as u64)?;
-            paths.remove_entry(&(info.pid as u32, start))
-        })
-        .collect()
 }
 
 pub fn identities(c: &Capture) -> Vec<Identity> {
@@ -135,6 +143,7 @@ struct CachedName {
 }
 
 pub struct Sampler {
+    processes: Vec<Kinfo>,
     candidates: Candidates,
     names: HashMap<Identity, CachedName>,
     system: System,
@@ -147,6 +156,7 @@ pub struct Sampler {
 impl Sampler {
     pub fn new() -> Self {
         Self {
+            processes: Vec::new(),
             candidates: Candidates::new(),
             names: HashMap::new(),
             system: System::new(),
@@ -164,7 +174,10 @@ impl Sampler {
     ) -> Result<(Capture, Paths), String> {
         // SAFETY: KERN_PROC_ALL returns an array of arm64 kinfo_proc records.
         let processes = unsafe {
-            records::<Kinfo>(&mut [libc::CTL_KERN, libc::KERN_PROC, libc::KERN_PROC_ALL, 0])
+            records(
+                &mut [libc::CTL_KERN, libc::KERN_PROC, libc::KERN_PROC_ALL, 0],
+                &mut self.processes,
+            )
         }
         .ok_or("Cannot list processes")?;
         self.system
@@ -221,7 +234,7 @@ impl Sampler {
         self.clock = clock;
         let mut ticks = HashMap::with_capacity(processes.len());
         let mut rows = Vec::with_capacity(processes.len());
-        for info in &processes {
+        for info in processes {
             let pid = info.pid;
             let mut task = Task::default();
             let size = size_of::<Task>() as i32;
@@ -260,7 +273,7 @@ impl Sampler {
             total,
             rows,
         };
-        let paths = self.resolve_names(&mut capture, all, selected, executables);
+        let paths = self.resolve_names(&mut capture, all, selected, Self::executables);
         Ok((capture, paths))
     }
 
@@ -269,7 +282,7 @@ impl Sampler {
         capture: &mut Capture,
         all: bool,
         selected: &[Identity],
-        lookup: impl FnOnce(&[Identity]) -> Paths,
+        lookup: impl FnOnce(&mut Self, &[Identity]) -> Paths,
     ) -> Paths {
         let now = Instant::now();
         let candidates = &mut self.candidates;
@@ -292,8 +305,8 @@ impl Sampler {
             );
             ids
         };
-        let mut paths = lookup(&ids);
-        for (id, (index, prefix)) in candidates.drain() {
+        let mut paths = lookup(self, &ids);
+        for (id, (index, prefix)) in self.candidates.drain() {
             let raw = before_nul(&prefix);
             let cached = self.names.entry(id).or_insert_with(|| {
                 let name = paths.get(&id).and_then(|path| longer_basename(path, raw));
@@ -398,7 +411,8 @@ impl Row {
 }
 
 // SAFETY: the MIB must return an array of plain integer records of type T.
-unsafe fn records<T>(mib: &mut [i32]) -> Option<Vec<T>> {
+unsafe fn records<'a, T>(mib: &mut [i32], buffer: &'a mut Vec<T>) -> Option<&'a [T]> {
+    buffer.clear();
     let mut bytes = 0;
     let mut read = |out, len| unsafe {
         libc::sysctl(
@@ -414,7 +428,10 @@ unsafe fn records<T>(mib: &mut [i32]) -> Option<Vec<T>> {
         return None;
     }
     // Leave room for new processes or interfaces between the two calls.
-    let mut buffer = Vec::<T>::with_capacity(bytes / size_of::<T>() + 64);
+    let count = bytes / size_of::<T>();
+    if buffer.capacity() < count + 16 {
+        buffer.reserve_exact(count + 64);
+    }
     let capacity = buffer.capacity() * size_of::<T>();
     bytes = capacity;
     if read(buffer.as_mut_ptr().cast(), &mut bytes) != 0
@@ -438,8 +455,9 @@ fn counters() -> Option<Counters> {
         0,
         libc::IFDATA_GENERAL,
     ];
+    let mut buffer = Vec::new();
     // SAFETY: IFMIB_IFALLDATA with IFDATA_GENERAL returns ifmibdata records.
-    let interfaces = unsafe { records::<libc::ifmibdata>(&mut mib) }?;
+    let interfaces = unsafe { records::<libc::ifmibdata>(&mut mib, &mut buffer) }?;
     Some(
         interfaces
             .iter()
@@ -683,7 +701,7 @@ mod tests {
         row.set_name(&raw, &[], &mut sampler.candidates, 0);
         assert!(row.name.as_str().is_empty());
         capture.rows.push(row);
-        sampler.resolve_names(&mut capture, false, &[], |_| Paths::new());
+        sampler.resolve_names(&mut capture, false, &[], |_, _| Paths::new());
         assert_eq!(capture.rows[0].name.as_str(), String::from_utf8_lossy(&raw));
     }
 
@@ -692,7 +710,7 @@ mod tests {
         let ids = [(42, 1), (43, 2)];
         let mut sampler = Sampler::new();
         let mut c = fixture(&mut sampler, &ids, PREFIX);
-        let paths = sampler.resolve_names(&mut c, false, &[], |batch| {
+        let paths = sampler.resolve_names(&mut c, false, &[], |_, batch| {
             assert_eq!(batch.len(), 2);
             Paths::from([
                 (ids[0], format!("/Example/{PREFIX}Zulu")),
@@ -718,7 +736,7 @@ mod tests {
             |s: &mut Sampler, id, prefix: &str, expected: &[Identity], suffix: Option<&str>| {
                 let mut c = fixture(s, &[id], prefix);
                 let capacity = s.candidates.capacity();
-                s.resolve_names(&mut c, false, &[], |batch| {
+                s.resolve_names(&mut c, false, &[], |_, batch| {
                     assert_eq!(batch, expected);
                     suffix
                         .map(|x| Paths::from([(id, format!("/Example/{prefix}{x}"))]))
@@ -743,7 +761,7 @@ mod tests {
         assert_eq!(run(&mut sampler, reused, &other, &[reused], None), other);
         assert!(!sampler.names.contains_key(&id));
         let mut c = fixture(&mut sampler, &[], PREFIX);
-        sampler.resolve_names(&mut c, false, &[], executables);
+        sampler.resolve_names(&mut c, false, &[], Sampler::executables);
         assert!(sampler.names.is_empty());
     }
 
@@ -754,7 +772,7 @@ mod tests {
         for all in [false, true] {
             let mut c = fixture(&mut sampler, &ids, PREFIX);
             let suffix = if all { "new" } else { "old" };
-            let paths = sampler.resolve_names(&mut c, all, &ids[..1], |batch| {
+            let paths = sampler.resolve_names(&mut c, all, &ids[..1], |_, batch| {
                 assert_eq!(batch.len(), 2);
                 batch
                     .iter()
@@ -786,13 +804,19 @@ mod tests {
         assert_eq!(row.uid, unsafe { libc::geteuid() });
         assert_eq!(row.parent, unsafe { libc::getppid() } as u32);
         let start = row.start.unwrap();
+        let buffer = sampler.processes.as_ptr();
         assert!(
-            executables(&[(row.pid, start)])
+            sampler
+                .executables(&[(row.pid, start)])
                 .get(&(row.pid, start))
                 .is_some_and(|p| std::path::Path::new(&p).is_absolute())
         );
+        assert_eq!(sampler.processes.as_ptr(), buffer);
+        assert_eq!(sampler.processes.len(), 1);
         assert_eq!(
-            executables(&[(row.pid, start), (row.pid, start + 1)]).len(),
+            sampler
+                .executables(&[(row.pid, start), (row.pid, start + 1)])
+                .len(),
             1
         );
         std::thread::sleep(MINIMUM_CPU_UPDATE_INTERVAL * 2);

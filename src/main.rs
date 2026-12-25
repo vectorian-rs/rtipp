@@ -241,7 +241,7 @@ fn setup(s: &mut State, wake: rune::Waker) {
                     if ids.is_empty() {
                         continue;
                     }
-                    (None, Some(sample::executables(&ids)))
+                    (None, Some(sampler.executables(&ids)))
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => {
                     let result = sampler.capture(all_paths, &ids);
