@@ -87,15 +87,25 @@ impl State {
     }
 
     pub fn reorder(&mut self) {
-        let query = self.query.text.trim().to_lowercase();
+        let query = self.query.text.trim();
+        let lowercase = std::cell::OnceCell::new();
         let pid = query.parse::<u32>().ok();
         let Some(capture) = &self.capture else { return };
         let rows = &capture.rows;
         self.order.clear();
         self.order.extend((0..rows.len()).filter(|&i| {
-            query.is_empty()
-                || Some(rows[i].pid) == pid
-                || rows[i].name.as_str().to_lowercase().contains(&query)
+            if query.is_empty() || Some(rows[i].pid) == pid {
+                return true;
+            }
+            let name = rows[i].name.as_str();
+            if query.is_ascii() && name.is_ascii() {
+                name.as_bytes()
+                    .windows(query.len())
+                    .any(|part| part.eq_ignore_ascii_case(query.as_bytes()))
+            } else {
+                name.to_lowercase()
+                    .contains(lowercase.get_or_init(|| query.to_lowercase()))
+            }
         }));
         let desc = self.descending;
         let paths = &self.paths;
@@ -618,6 +628,8 @@ mod tests {
         let mut s = state();
         for (query, expected) in [
             ("  cAFÉ ", Some(2)),
+            ("uDI", Some(0)),
+            ("CaF", Some(2)),
             ("321", Some(1)),
             ("32", None),
             (".*", None),
