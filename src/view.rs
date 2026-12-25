@@ -110,7 +110,20 @@ impl State {
         let desc = self.descending;
         let paths = &self.paths;
         let path = |r: &Row| paths.get(&(r.pid, r.start?));
-        self.order.sort_unstable_by(|&i, &j| {
+        let mut split = 0;
+        if !self.pins.is_empty() {
+            for i in 0..self.order.len() {
+                let row = &rows[self.order[i]];
+                if row
+                    .start
+                    .is_some_and(|start| self.pins.contains(&(row.pid, start)))
+                {
+                    self.order.swap(split, i);
+                    split += 1;
+                }
+            }
+        }
+        let by_column = |&i: &usize, &j: &usize| {
             let (a, b) = (&rows[i], &rows[j]);
             match self.column {
                 Name => compare(Some(a.name.as_str()), Some(b.name.as_str()), desc),
@@ -123,14 +136,10 @@ impl State {
                 Runtime => compare(a.runtime, b.runtime, desc),
             }
             .then(a.pid.cmp(&b.pid))
-        });
-        if !self.pins.is_empty() {
-            self.order.sort_by_key(|&i| {
-                !rows[i]
-                    .start
-                    .is_some_and(|start| self.pins.contains(&(rows[i].pid, start)))
-            });
-        }
+        };
+        let (pinned, others) = self.order.split_at_mut(split);
+        pinned.sort_unstable_by(by_column);
+        others.sort_unstable_by(by_column);
         if self.selected.is_some() && self.selection_index().is_none() {
             self.select(None);
         }
@@ -655,6 +664,16 @@ mod tests {
         s.latest.lock().unwrap().paths = Some(reply);
         assert!(!s.poll());
         assert!(s.paths.is_empty());
+    }
+
+    #[test]
+    fn both_pin_groups_follow_the_column_order() {
+        let mut s = state();
+        s.toggle_pin((320, 123));
+        s.toggle_pin((323, 123));
+        assert_eq!(s.order, [3, 0, 2, 1]);
+        s.sort(Cpu);
+        assert_eq!(s.order, [3, 0, 1, 2]);
     }
 
     #[test]
