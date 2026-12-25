@@ -1,3 +1,4 @@
+use libc::proc_taskallinfo as Task;
 use std::collections::HashMap;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use sysinfo::{MINIMUM_CPU_UPDATE_INTERVAL, MemoryRefreshKind, System};
@@ -37,6 +38,7 @@ fn storage() -> Option<(u64, u64)> {
     (total > 0 && available <= total).then_some((total, available))
 }
 
+#[derive(Default)]
 pub struct Row {
     pub pid: u32,
     pub parent: u32,
@@ -184,7 +186,8 @@ impl Sampler {
             .map_err(|e| e.to_string())?
             .as_micros() as u64;
         // Task times and mach_absolute_time are both in Mach ticks, not nanoseconds.
-        let clock = unsafe { mach_absolute_time() };
+        #[allow(deprecated)]
+        let clock = unsafe { libc::mach_absolute_time() };
         let elapsed = if ready {
             clock.saturating_sub(self.clock)
         } else {
@@ -195,23 +198,25 @@ impl Sampler {
         let mut rows = Vec::with_capacity(processes.len());
         for info in &processes {
             let pid = info.pid;
-            let mut task = Task::default();
-            let size = size_of::<Task>() as i32;
             let mut row;
-            // SAFETY: integer-only buffers match the SDK layouts and byte counts below.
-            if unsafe { proc_pidinfo(pid, PROC_PIDTASKALLINFO, 0, &raw mut task as _, size) }
-                == size
-            {
-                row = Row::new(pid, task.parent, task.uid, task.status);
-                row.rss = Some(task.resident);
-                if let Some(start) = row.set_start(task.start, task.micros, now) {
+            if let Some(task) = task_info(pid) {
+                let bsd = task.pbsd;
+                let info = task.ptinfo;
+                row = Row::new(pid, bsd.pbi_ppid, bsd.pbi_uid, bsd.pbi_status);
+                row.rss = Some(info.pti_resident_size);
+                if let Some(start) = row.set_start(bsd.pbi_start_tvsec, bsd.pbi_start_tvusec, now)
+                    && let Some(current) = info.pti_total_user.checked_add(info.pti_total_system)
+                {
                     let key = (row.pid, start);
-                    // pti_total already includes live threads.
-                    let current = task.user + task.system;
                     row.cpu = usage(&self.ticks, key, current, elapsed);
                     ticks.insert(key, current);
                 }
-                row.set_name(&task.name, &task.comm, &mut self.candidates, rows.len());
+                row.set_name(
+                    &bsd.pbi_name.map(|b| b as u8),
+                    &bsd.pbi_comm.map(|b| b as u8),
+                    &mut self.candidates,
+                    rows.len(),
+                );
             } else {
                 // The BSD snapshot still provides a start time when task access is denied.
                 row = Row::new(pid, info.parent, info.uid, info.status as u32);
@@ -359,12 +364,8 @@ impl Row {
             pid: pid as u32,
             parent,
             uid,
-            name: String::new(),
             status,
-            start: None,
-            runtime: None,
-            rss: None,
-            cpu: None,
+            ..Self::default()
         }
     }
 }
@@ -439,42 +440,21 @@ fn rates(old: &Counters, new: &Counters, seconds: f64) -> Option<(f64, f64)> {
     Some((rx / seconds, tx / seconds))
 }
 
-const PROC_PIDTASKALLINFO: i32 = 2;
-
 // sysinfo's macOS process refresh reads KERN_PROCARGS2 even with cmd and environ disabled.
-unsafe extern "C" {
-    fn mach_absolute_time() -> u64;
-    fn proc_pidinfo(
-        pid: i32,
-        flavor: i32,
-        arg: u64,
-        buffer: *mut std::ffi::c_void,
-        size: i32,
-    ) -> i32;
-}
-
-#[repr(C)]
-#[derive(Default)]
-struct Task {
-    flags: u32,
-    status: u32,
-    exit_status: u32,
-    pid: u32,
-    parent: u32,
-    uid: u32,
-    ids: [u32; 6],
-    comm: [u8; 16],
-    name: Prefix,
-    misc: [u32; 5],
-    nice: i32,
-    start: u64,
-    micros: u64,
-    virtual_size: u64,
-    resident: u64,
-    user: u64,
-    system: u64,
-    thread_times: [u64; 2],
-    counters: [i32; 12],
+fn task_info(pid: i32) -> Option<Task> {
+    let mut task = std::mem::MaybeUninit::<Task>::uninit();
+    let size = size_of::<Task>() as i32;
+    // SAFETY: require a complete SDK record before reading any fields.
+    unsafe {
+        let n = libc::proc_pidinfo(
+            pid,
+            libc::PROC_PIDTASKALLINFO,
+            0,
+            task.as_mut_ptr().cast(),
+            size,
+        );
+        (n == size).then(|| task.assume_init())
+    }
 }
 
 // arm64 sys/sysctl.h kinfo_proc: only the required extern_proc and eproc fields.
@@ -496,9 +476,12 @@ struct Kinfo {
 
 const _: () = {
     use std::mem::offset_of;
-    assert!(offset_of!(Task, uid) == 20 && offset_of!(Kinfo, uid) == 420);
-    assert!(offset_of!(Task, parent) == 16 && offset_of!(Kinfo, parent) == 560);
-    assert!(size_of::<Task>() == 232 && offset_of!(Task, resident) == 144);
+    assert!(offset_of!(Task, pbsd.pbi_uid) == 20 && offset_of!(Kinfo, uid) == 420);
+    assert!(offset_of!(Task, pbsd.pbi_ppid) == 16 && offset_of!(Kinfo, parent) == 560);
+    assert!(size_of::<Task>() == 232 && offset_of!(Task, ptinfo.pti_resident_size) == 144);
+    assert!(offset_of!(Task, ptinfo.pti_total_user) == 152);
+    assert!(offset_of!(Task, ptinfo.pti_total_system) == 160);
+    assert!(offset_of!(Task, ptinfo.pti_threadnum) == 220);
     assert!(size_of::<libc::ifmibdata>() == 180);
     assert!(size_of::<Kinfo>() == 648 && offset_of!(Kinfo, status) == 36);
     assert!(offset_of!(Kinfo, pid) == 40 && offset_of!(Kinfo, comm) == 243);
