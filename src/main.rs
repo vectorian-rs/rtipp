@@ -278,5 +278,6 @@ fn main() {
     })
     .color_scheme(rune::ColorScheme::Dark)
     .titlebar(rune::Titlebar::new(view::TITLE_HEIGHT))
+    .tab_visits_controls(true)
     .run();
 }
