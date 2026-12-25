@@ -26,21 +26,10 @@ pub enum Column {
     Status,
     Cpu,
     Memory,
+    MemoryPercent,
     Runtime,
 }
 use Column::*;
-
-// Minimum widths and shares of the remaining space, in zoomed view points.
-const COLUMNS: [(Column, &str, f32, f32); 8] = [
-    (Name, "Process", 74.0, 50.0),
-    (Pid, "PID", 46.0, 10.0),
-    (Parent, "PPID", 58.0, 6.0),
-    (Status, "Status", 82.0, 14.0),
-    (Cpu, "CPU %", 65.0, 12.0),
-    (Memory, "Memory", 88.0, 16.0),
-    (Runtime, "Runtime", 104.0, 16.0),
-    (Path, "Full path", 196.0, 100.0),
-];
 
 fn compare<T: PartialOrd>(a: Option<T>, b: Option<T>, desc: bool) -> Ordering {
     match (&a, &b) {
@@ -57,11 +46,57 @@ fn compare<T: PartialOrd>(a: Option<T>, b: Option<T>, desc: bool) -> Ordering {
 
 impl State {
     fn columns(&self) -> impl Iterator<Item = (Column, &'static str, f32, f32)> {
-        COLUMNS.into_iter().filter(|(c, ..)| match c {
-            Parent => self.show_parent,
-            Path => self.show_path,
-            _ => true,
+        let columns: &[Column] = match self.metric {
+            "Memory" => &[
+                Name,
+                Pid,
+                Parent,
+                Status,
+                Memory,
+                MemoryPercent,
+                Cpu,
+                Runtime,
+                Path,
+            ],
+            _ => &[Name, Pid, Parent, Status, Cpu, Memory, Runtime, Path],
+        };
+        // Minimum widths and shares of the remaining space, in zoomed view points.
+        columns.iter().filter_map(|&column| {
+            let (title, width, growth) = match column {
+                Parent if !self.show_parent => return None,
+                Path if !self.show_path => return None,
+                Name => ("Process", 74.0, 50.0),
+                Pid => ("PID", 46.0, 10.0),
+                Parent => ("PPID", 58.0, 6.0),
+                Status => ("Status", 82.0, 14.0),
+                Cpu => ("CPU %", 65.0, 12.0),
+                Memory => ("Memory", 88.0, 16.0),
+                MemoryPercent => ("Memory %", 96.0, 12.0),
+                Runtime => ("Runtime", 104.0, 16.0),
+                Path => ("Full path", 196.0, 100.0),
+            };
+            Some((column, title, width, growth))
         })
+    }
+
+    fn default_sort(&mut self) {
+        self.column = match self.metric {
+            "Memory" => Memory,
+            _ => Cpu,
+        };
+        self.descending = true;
+        self.reorder();
+    }
+
+    fn select_metric(&mut self, name: &'static str, tx: &mut Tx) {
+        if self.metric == name {
+            return;
+        }
+        tx.instant();
+        self.metric = name;
+        self.default_sort();
+        tx.scroll_to_instant(TABLE, 0.0, 0.0);
+        tx.scroll_to_instant("columns", 0.0, 0.0);
     }
 
     fn path(&self, r: &Row) -> Option<&str> {
@@ -78,7 +113,7 @@ impl State {
             _ => return,
         }
         if self.column == column {
-            self.sort(Cpu);
+            self.default_sort();
         }
     }
 
@@ -109,7 +144,9 @@ impl State {
                 Path => compare(path(a), path(b), desc),
                 Status => compare(Some(a.status), Some(b.status), desc),
                 Cpu => compare(a.cpu, b.cpu, desc),
-                Memory => compare(a.rss, b.rss, desc),
+                MemoryPercent if capture.total == 0 => Ordering::Equal,
+                // The denominator is shared; compare bytes before rounding.
+                Memory | MemoryPercent => compare(a.rss, b.rss, desc),
                 Runtime => compare(a.runtime, b.runtime, desc),
             }
             .then(a.pid.cmp(&b.pid))
@@ -239,7 +276,7 @@ fn metric_button(el: El, name: &'static str, active: bool, source: &str) -> El {
         .label(format!("{name} {source}"))
         .a11y_selected(active)
         .focusable(true)
-        .on_press(move |s: &mut State| s.metric = name)
+        .on_press(move |s: &mut State, tx: &mut Tx| s.select_metric(name, tx))
 }
 
 fn titlebar(p: &Palette, s: &State, inset: f32, width: f32) -> El {
@@ -274,7 +311,7 @@ fn titlebar(p: &Palette, s: &State, inset: f32, width: f32) -> El {
                 .child(small(name, if active { p.text } else { p.muted }));
             views = views.child(metric_button(tab, name, active, "selector"));
         }
-    } else if available >= 540.0 {
+    } else {
         views = views.child(
             row()
                 .key("cycle-metric")
@@ -287,13 +324,13 @@ fn titlebar(p: &Palette, s: &State, inset: f32, width: f32) -> El {
                 .radius(6.0)
                 .fill(Color::srgb(p.selected))
                 .child(small(format!("{} ↻", s.metric), p.text))
-                .on_press(|s: &mut State| {
+                .on_press(|s: &mut State, tx: &mut Tx| {
                     let i = METRICS.iter().position(|&m| m == s.metric).unwrap();
-                    s.metric = METRICS[(i + 1) % METRICS.len()];
+                    s.select_metric(METRICS[(i + 1) % METRICS.len()], tx);
                 }),
         );
     }
-    row()
+    let mut bar = row()
         .key("titlebar")
         .w_full()
         .h(TITLE_HEIGHT)
@@ -303,13 +340,15 @@ fn titlebar(p: &Palette, s: &State, inset: f32, width: f32) -> El {
         .pr(12.0)
         .gap(7.0)
         .fill(Color::srgb(p.surface))
-        .border_sides([0.0, 0.0, 1.0, 0.0], Color::srgb(p.border))
-        .child(
+        .border_sides([0.0, 0.0, 1.0, 0.0], Color::srgb(p.border));
+    if available >= 540.0 {
+        bar = bar.child(
             text("rtipp")
                 .font(TextStyle::new(16.0, 650.0))
                 .color(Color::srgb(p.text)),
-        )
-        .child(views)
+        );
+    }
+    bar.child(views)
         .child(row().w(7.0).h(7.0).radius(3.5).fill(Color::srgb(color)))
         .child(label(status, p.secondary))
         .child(
@@ -475,7 +514,7 @@ pub fn window(state: &State, cx: &mut Cx<State>) -> El {
         .child(toolbar(p, state, width))
         .child(table::process_list(p, state, width));
     if let Some(i) = state.selection_index() {
-        root = root.child(table::details(p, state, state.at(i)));
+        root = root.child(table::details(p, state, state.at(i), width, height));
     }
     root
 }
@@ -587,8 +626,84 @@ mod tests {
                 rt.pointer_up(x + w / 2.0, y + h / 2.0);
                 rt.frame(1.0 / 60.0);
                 assert_eq!(rt.state.metric, name, "{key}");
+                assert!(rt.state.descending);
+                match name {
+                    "Memory" => assert_eq!(rt.state.order, [0, 1, 2, 3]),
+                    "CPU" => assert_eq!(rt.state.order, [2, 3, 1, 0]),
+                    _ => (),
+                }
             }
         }
+    }
+
+    #[test]
+    fn compact_keyboard_switch_preserves_frozen_selection_and_preferences() {
+        let mut s = state();
+        s.toggle();
+        s.font_size = 20;
+        s.toggle_column(Parent);
+        s.toggle_column(Path);
+        s.select(Some((322, Some(123))));
+        s.toggle_pin((322, 123));
+        s.query.replace_text("é");
+        s.reorder();
+        let mut rt = rune::Runtime::new(s, window, (720.0, 360.0), rune::Env::new(true, 1.0));
+        rt.frame(0.0);
+        for key in [Key::Tab, Key::Enter] {
+            rt.key(KeyEvent {
+                key,
+                mods: Default::default(),
+            });
+            rt.frame(1.0 / 60.0);
+        }
+        let s = &rt.state;
+        assert_eq!(s.metric, "Memory");
+        assert!(s.column == Memory && s.descending);
+        assert!(s.paused && s.show_parent && s.show_path);
+        assert_eq!(s.query.text, "é");
+        assert_eq!(s.order, [2]);
+        assert_eq!(s.selected, Some((322, Some(123))));
+        assert!(s.pins.contains(&(322, 123)));
+        assert_eq!(s.capture.as_ref().unwrap().at, UNIX_EPOCH);
+    }
+
+    #[test]
+    fn switch_resets_sort_but_reselection_and_refresh_do_not() {
+        let mut s = state();
+        let mut tx = Tx::default();
+        assert!(
+            s.columns()
+                .map(|c| c.0)
+                .eq([Name, Pid, Status, Cpu, Memory, Runtime])
+        );
+        s.sort(Memory);
+        s.select_metric("Memory", &mut tx);
+        assert!(s.columns().map(|c| c.0).eq([
+            Name,
+            Pid,
+            Status,
+            Memory,
+            MemoryPercent,
+            Cpu,
+            Runtime
+        ]));
+        assert!(s.column == Memory && s.descending);
+        s.sort(MemoryPercent);
+        let mut next = capture(1);
+        next.total = 1000;
+        next.rows[1].rss = None;
+        next.rows[3].rss = Some(100);
+        s.apply((0, Ok(next)));
+        assert_eq!(s.order, [0, 3, 2, 1]);
+        s.sort(MemoryPercent);
+        s.select_metric("Memory", &mut tx);
+        assert_eq!(s.order, [2, 0, 3, 1]);
+        s.toggle_column(Parent);
+        s.sort(Parent);
+        s.toggle_column(Parent);
+        assert!(s.column == Memory && s.descending);
+        s.select_metric("CPU", &mut tx);
+        assert!(s.column == Cpu && s.descending);
     }
 
     #[test]

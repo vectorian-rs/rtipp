@@ -34,7 +34,10 @@ pub(super) fn process_list(p: &'static Palette, s: &State, width: f32) -> El {
     let table = col()
         .key(TABLE)
         .role("listbox")
-        .label("Processes. 100% CPU equals one logical core. Memory is resident memory.")
+        .label(match s.metric {
+            "Memory" => "Memory view. Processes show resident memory and its share of physical RAM. 100% CPU equals one logical core.",
+            _ => "Processes. 100% CPU equals one logical core. Memory is resident memory.",
+        })
         .focusable(true)
         .on_key(navigate)
         .w_full()
@@ -127,6 +130,11 @@ fn headers(p: &Palette, s: &State) -> El {
     bar
 }
 
+fn memory_percent(rss: Option<u64>, total: u64) -> Option<f32> {
+    let bytes = rss?;
+    (total > 0).then(|| bytes as f32 * 100.0 / total as f32)
+}
+
 fn process(p: &Palette, s: &State, i: usize) -> El {
     let r = s.at(i);
     let id = (r.pid, r.start);
@@ -138,31 +146,12 @@ fn process(p: &Palette, s: &State, i: usize) -> El {
     } else {
         p.alternate
     };
-    let cpu = percent(r.cpu);
-    let rss = r.rss.map_or_else(|| "—".into(), memory);
-    let runtime = r.runtime.map_or_else(|| "—".into(), duration);
-    let mut description = format!(
-        "{}, PID {}, {}, CPU {cpu}, resident memory {rss}, runtime {runtime}",
-        r.name, r.pid, r.status
-    );
-    if s.show_parent {
-        description.push_str(&format!(", parent PID {}", r.parent));
-    }
-    if s.show_path {
-        description.push_str(&format!(
-            ", full path {}",
-            s.path(r).unwrap_or("unavailable")
-        ));
-    }
+    let mut description = String::with_capacity(r.name.len() + 128);
     let pinned = r
         .start
         .is_some_and(|start| s.pins.contains(&(r.pid, start)));
-    if pinned {
-        description.push_str(", pinned");
-    }
     let mut item = line()
         .gap(9.0)
-        .label(description)
         .h(HEIGHT)
         .role("option")
         .a11y_selected(selected)
@@ -178,16 +167,29 @@ fn process(p: &Palette, s: &State, i: usize) -> El {
         item.hover(Color::srgb(p.hover))
     };
     for (column, _, width, growth) in s.columns() {
-        let value = match column {
-            Name => r.name.clone(),
-            Pid => r.pid.to_string(),
-            Parent => r.parent.to_string(),
-            Path => s.path(r).unwrap_or("—").to_owned(),
-            Status => r.status.to_owned(),
-            Cpu => cpu.clone(),
-            Memory => rss.clone(),
-            Runtime => runtime.clone(),
+        let (prefix, value) = match column {
+            Name => ("", r.name.clone()),
+            Pid => (", PID ", r.pid.to_string()),
+            Parent => (", parent PID ", r.parent.to_string()),
+            Path => (", full path ", s.path(r).unwrap_or("—").to_owned()),
+            Status => (", status ", r.status.to_owned()),
+            Cpu => (", CPU ", percent(r.cpu)),
+            Memory => (
+                ", resident memory ",
+                r.rss.map_or_else(|| "—".into(), memory),
+            ),
+            MemoryPercent => (
+                ", share of physical RAM ",
+                percent(memory_percent(r.rss, s.capture.as_ref().unwrap().total)),
+            ),
+            Runtime => (", runtime ", r.runtime.map_or_else(|| "—".into(), duration)),
         };
+        description.push_str(prefix);
+        description.push_str(if column != Name && value == "—" {
+            "unavailable"
+        } else {
+            &value
+        });
         let mut slot = cell(column, width, growth).h(HEIGHT - 2.0);
         let mut content = match column {
             Path => small(value, p.secondary),
@@ -206,9 +208,7 @@ fn process(p: &Palette, s: &State, i: usize) -> El {
                     _ if value == "—" => p.muted,
                     _ => p.text,
                 };
-                text(value)
-                    .font(TextStyle::new(14.0, 400.0).family(Family::SystemMono))
-                    .color(Color::srgb(color))
+                number(value, color)
             }
         };
         if matches!(column, Name | Status | Path) {
@@ -216,7 +216,45 @@ fn process(p: &Palette, s: &State, i: usize) -> El {
         }
         item = item.child(slot.child(content));
     }
-    item
+    if pinned {
+        description.push_str(", pinned");
+    }
+    item.label(description)
+}
+
+fn number(value: String, color: u32) -> El {
+    text(value)
+        .font(TextStyle::new(14.0, 400.0).family(Family::SystemMono))
+        .color(Color::srgb(color))
+}
+
+fn fields(p: &Palette, r: &Row, width: f32, compact: bool) -> El {
+    let columns = if compact { 4 } else { 7 };
+    let field = |title: &str, value: El| {
+        col()
+            .w((width - 32.0) / columns as f32)
+            .pr(8.0)
+            .gap(2.0)
+            .child(small(title, p.muted))
+            .child(value.w_full().wrap_anywhere())
+    };
+    let rss = r.rss.map_or_else(|| "—".into(), memory);
+    let runtime = r.runtime.map_or_else(|| "—".into(), duration);
+    let mut cells = [
+        field("PID", number(r.pid.to_string(), p.text)),
+        field("Parent PID", number(r.parent.to_string(), p.text)),
+        field("User ID", number(r.uid.to_string(), p.text)),
+        field("Status", label(r.status, p.text)),
+        field("CPU", number(percent(r.cpu), p.text)),
+        field("Memory", number(rss, p.text)),
+        field("Runtime", number(runtime, p.text)),
+    ]
+    .into_iter();
+    let mut group = col().w_full().gap(8.0);
+    while cells.len() > 0 {
+        group = group.child(row().w_full().children(cells.by_ref().take(columns)));
+    }
+    group
 }
 
 fn action(p: &Palette, key: &'static str, title: &'static str) -> El {
@@ -234,22 +272,16 @@ fn action(p: &Palette, key: &'static str, title: &'static str) -> El {
         .child(small(title, p.accent))
 }
 
-pub(super) fn details(p: &Palette, s: &State, r: &Row) -> El {
+pub(super) fn details(p: &Palette, s: &State, r: &Row, width: f32, height: f32) -> El {
     let path = s.path(r);
     let name = path
         .and_then(|p| p.rsplit('/').next())
         .filter(|file| file.starts_with(&r.name) && matches!(r.name.len(), 15 | 16 | 31 | 32))
         .unwrap_or(&r.name);
-    let mut heading = row().w_full().gap(16.0).center_y().child(
-        label(name, p.text)
-            .grow(1.0)
-            .shrink()
-            .wrap_anywhere()
-            .selectable(true),
-    );
+    let mut actions = row().gap(8.0);
     if let Some(start) = r.start {
         let id = (r.pid, start);
-        heading = heading.child(
+        actions = actions.child(
             action(
                 p,
                 "pin",
@@ -265,7 +297,7 @@ pub(super) fn details(p: &Palette, s: &State, r: &Row) -> El {
             }),
         );
     }
-    heading = heading.child(
+    actions = actions.child(
         action(
             p,
             "monitor",
@@ -281,33 +313,39 @@ pub(super) fn details(p: &Palette, s: &State, r: &Row) -> El {
             }
         }),
     );
-    let stats = format!(
-        "PID {}   |   Parent PID {}   |   User ID {}   |   {}   |   CPU {}   |   Memory {}   |   Runtime {}",
-        r.pid,
-        r.parent,
-        r.uid,
-        r.status,
-        percent(r.cpu),
-        r.rss.map_or_else(|| "—".into(), memory),
-        r.runtime.map_or_else(|| "—".into(), duration)
-    );
+    let compact = width < 816.0;
+    let title = label(name, p.text).wrap_anywhere().selectable(true);
+    let heading = if compact {
+        col()
+            .w_full()
+            .gap(4.0)
+            .child(title.w_full())
+            .child(row().w_full().justify_end().child(actions))
+    } else {
+        row()
+            .w_full()
+            .gap(16.0)
+            .center_y()
+            .child(title.grow(1.0).shrink())
+            .child(actions)
+    };
     col()
         .key(format!("detail-{}", r.pid))
         .label("Selected process and executable path")
         .focusable(true)
         .w_full()
-        .max_h(108.0)
+        .max_h((height / 3.0).clamp(96.0, 180.0))
         .fill(Color::srgb(p.surface))
         .border_sides([1.0, 0.0, 0.0, 0.0], Color::srgb(p.border))
         .scroll(ScrollSpec::default())
         .child(
             col()
                 .w_full()
-                .px(20.0)
-                .py(10.0)
-                .gap(5.0)
+                .px(16.0)
+                .py(6.0)
+                .gap(if compact { 4.0 } else { 8.0 })
                 .child(heading)
-                .child(small(stats, p.secondary).w_full().wrap_anywhere())
+                .child(fields(p, r, width, compact))
                 .child(
                     small(path.unwrap_or("Executable path unavailable"), p.secondary)
                         .w_full()
@@ -320,6 +358,38 @@ pub(super) fn details(p: &Palette, s: &State, r: &Row) -> El {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn details_reflow_whole_fields() {
+        let r = Row {
+            name: "Example".into(),
+            pid: 2048,
+            parent: 101,
+            uid: 501,
+            start: None,
+            status: "Sleeping",
+            cpu: Some(0.0),
+            rss: None,
+            runtime: None,
+        };
+        for (width, compact, expected) in [(1160.0, false, &[7][..]), (540.0, true, &[4, 3][..])] {
+            let grid = fields(&MIDNIGHT, &r, width, compact);
+            let counts: Vec<_> = grid
+                .children
+                .iter()
+                .map(|line| line.children.len())
+                .collect();
+            assert_eq!(counts, expected);
+        }
+    }
+
+    #[test]
+    fn share_of_physical_ram_distinguishes_zero_from_unavailable() {
+        assert_eq!(memory_percent(Some(3 << 30), 8 << 30), Some(37.5));
+        assert_eq!(memory_percent(Some(0), 100), Some(0.0));
+        assert_eq!(memory_percent(None, 100), None);
+        assert_eq!(memory_percent(Some(10), 0), None);
+    }
 
     #[test]
     fn cpu_emphasis_keeps_zero_and_multicore_values() {
