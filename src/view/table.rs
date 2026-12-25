@@ -369,8 +369,7 @@ mod tests {
             start: None,
             status: "Sleeping",
             cpu: Some(0.0),
-            rss: None,
-            runtime: None,
+            ..Default::default()
         };
         for (width, compact, expected) in [(1160.0, false, &[7][..]), (540.0, true, &[4, 3][..])] {
             let grid = fields(&MIDNIGHT, &r, width, compact);

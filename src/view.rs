@@ -578,8 +578,8 @@ mod tests {
             start: (i != 1).then_some(123),
             cpu,
             rss: Some(100 - i as u64),
-            runtime: None,
             status: "Running",
+            ..Default::default()
         })
         .collect();
         Capture {
