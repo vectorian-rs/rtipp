@@ -25,6 +25,12 @@ pub enum Column {
     Path,
     Status,
     Cpu,
+    CpuTime,
+    Threads,
+    ReadRate,
+    WriteRate,
+    BytesRead,
+    BytesWritten,
     Memory,
     MemoryPercent,
     Runtime,
@@ -46,30 +52,33 @@ fn compare<T: PartialOrd>(a: Option<T>, b: Option<T>, desc: bool) -> Ordering {
 
 impl State {
     fn columns(&self) -> impl Iterator<Item = (Column, &'static str, f32, f32)> {
-        let columns: &[Column] = match self.metric {
-            "Memory" => &[
-                Name,
-                Pid,
-                Parent,
-                Status,
-                Memory,
-                MemoryPercent,
-                Cpu,
-                Runtime,
-                Path,
-            ],
-            _ => &[Name, Pid, Parent, Status, Cpu, Memory, Runtime, Path],
+        let metrics: &[Column] = match self.metric {
+            "CPU" => &[Cpu, CpuTime, Threads, Memory, Runtime],
+            "Memory" => &[Memory, MemoryPercent, Cpu, Runtime],
+            "Storage" => &[ReadRate, WriteRate, BytesRead, BytesWritten],
+            _ => &[Cpu, Memory, Runtime],
         };
+        let columns = [Name, Pid, Parent, Status]
+            .into_iter()
+            .chain(metrics.iter().copied())
+            .chain([Path]);
         // Minimum widths and shares of the remaining space, in zoomed view points.
-        columns.iter().filter_map(|&column| {
+        columns.filter_map(|column| {
             let (title, width, growth) = match column {
                 Parent if !self.show_parent => return None,
                 Path if !self.show_path => return None,
+                Name if self.metric == "Network" => ("Process · CPU & RAM", 168.0, 50.0),
                 Name => ("Process", 74.0, 50.0),
                 Pid => ("PID", 46.0, 10.0),
                 Parent => ("PPID", 58.0, 6.0),
                 Status => ("Status", 82.0, 14.0),
                 Cpu => ("CPU %", 65.0, 12.0),
+                CpuTime => ("CPU Time", 140.0, 16.0),
+                Threads => ("Threads", 80.0, 10.0),
+                ReadRate => ("Read/s", 108.0, 14.0),
+                WriteRate => ("Write/s", 108.0, 14.0),
+                BytesRead => ("Bytes Read", 104.0, 14.0),
+                BytesWritten => ("Bytes Written", 118.0, 14.0),
                 Memory => ("Memory", 88.0, 16.0),
                 MemoryPercent => ("Memory %", 96.0, 12.0),
                 Runtime => ("Runtime", 104.0, 16.0),
@@ -82,6 +91,7 @@ impl State {
     fn default_sort(&mut self) {
         self.column = match self.metric {
             "Memory" => Memory,
+            "Storage" => ReadRate,
             _ => Cpu,
         };
         self.descending = true;
@@ -144,6 +154,12 @@ impl State {
                 Path => compare(path(a), path(b), desc),
                 Status => compare(Some(a.status), Some(b.status), desc),
                 Cpu => compare(a.cpu, b.cpu, desc),
+                CpuTime => compare(a.cpu_time, b.cpu_time, desc),
+                Threads => compare(a.threads, b.threads, desc),
+                ReadRate => compare(a.disk_rates.map(|d| d.0), b.disk_rates.map(|d| d.0), desc),
+                WriteRate => compare(a.disk_rates.map(|d| d.1), b.disk_rates.map(|d| d.1), desc),
+                BytesRead => compare(a.disk.map(|d| d.0), b.disk.map(|d| d.0), desc),
+                BytesWritten => compare(a.disk.map(|d| d.1), b.disk.map(|d| d.1), desc),
                 MemoryPercent if capture.total == 0 => Ordering::Equal,
                 // The denominator is shared; compare bytes before rounding.
                 Memory | MemoryPercent => compare(a.rss, b.rss, desc),
@@ -629,8 +645,8 @@ mod tests {
                 assert!(rt.state.descending);
                 match name {
                     "Memory" => assert_eq!(rt.state.order, [0, 1, 2, 3]),
-                    "CPU" => assert_eq!(rt.state.order, [2, 3, 1, 0]),
-                    _ => (),
+                    "Storage" => assert!(rt.state.column == ReadRate),
+                    _ => assert_eq!(rt.state.order, [2, 3, 1, 0]),
                 }
             }
         }
@@ -649,7 +665,7 @@ mod tests {
         s.reorder();
         let mut rt = rune::Runtime::new(s, window, (720.0, 360.0), rune::Env::new(true, 1.0));
         rt.frame(0.0);
-        for key in [Key::Tab, Key::Enter] {
+        for key in [Key::Tab, Key::Enter, Key::Enter] {
             rt.key(KeyEvent {
                 key,
                 mods: Default::default(),
@@ -657,8 +673,19 @@ mod tests {
             rt.frame(1.0 / 60.0);
         }
         let s = &rt.state;
-        assert_eq!(s.metric, "Memory");
-        assert!(s.column == Memory && s.descending);
+        assert_eq!(s.metric, "Storage");
+        assert!(s.column == ReadRate && s.descending);
+        assert!(s.columns().map(|c| c.0).eq([
+            Name,
+            Pid,
+            Parent,
+            Status,
+            ReadRate,
+            WriteRate,
+            BytesRead,
+            BytesWritten,
+            Path
+        ]));
         assert!(s.paused && s.show_parent && s.show_path);
         assert_eq!(s.query.text, "é");
         assert_eq!(s.order, [2]);
@@ -674,7 +701,7 @@ mod tests {
         assert!(
             s.columns()
                 .map(|c| c.0)
-                .eq([Name, Pid, Status, Cpu, Memory, Runtime])
+                .eq([Name, Pid, Status, Cpu, CpuTime, Threads, Memory, Runtime])
         );
         s.sort(Memory);
         s.select_metric("Memory", &mut tx);
@@ -726,6 +753,42 @@ mod tests {
         s.sort(Cpu);
         assert_eq!(s.order, [1, 2, 3, 0]);
         assert_eq!(duration(90000), "25:00:00");
+    }
+
+    #[test]
+    fn process_metrics_sort_raw_values_with_pid_ties_and_missing_last() {
+        let mut s = state();
+        let rows = &mut s.capture.as_mut().unwrap().rows;
+        for (r, n) in rows[1..].iter_mut().zip([0, 1, 1]) {
+            r.cpu_time = Some(n);
+            r.threads = Some(n as u32);
+            r.disk = Some((1 - n, n));
+            r.disk_rates = Some((n as f64 / 10.0, 1.0 - n as f64));
+        }
+        let mut tx = Tx::default();
+        for column in [
+            CpuTime,
+            Threads,
+            ReadRate,
+            BytesRead,
+            WriteRate,
+            BytesWritten,
+        ] {
+            if column == ReadRate {
+                s.select_metric("Storage", &mut tx);
+            } else {
+                s.sort(column);
+            }
+            let (low, high) = if matches!(column, WriteRate | BytesRead) {
+                ([2, 3, 1, 0], [1, 2, 3, 0])
+            } else {
+                ([1, 2, 3, 0], [2, 3, 1, 0])
+            };
+            assert_eq!(s.order, high);
+            s.sort(column);
+            s.select_metric(s.metric, &mut tx);
+            assert_eq!(s.order, low);
+        }
     }
 
     #[test]
@@ -781,10 +844,10 @@ mod tests {
     #[test]
     fn optional_columns_sort_and_hide() {
         let mut s = state();
-        assert_eq!(s.columns().count(), 6);
+        assert_eq!(s.columns().count(), 8);
         s.toggle_column(Parent);
         s.toggle_column(Path);
-        assert_eq!(s.columns().count(), 8);
+        assert_eq!(s.columns().count(), 10);
         s.sort(Path);
         s.latest.lock().unwrap().paths = Some((
             s.inspection,
