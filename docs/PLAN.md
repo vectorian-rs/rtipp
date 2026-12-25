@@ -73,6 +73,18 @@ Use the M1 Max on macOS 15.7.7 as the first baseline. Record the chip, OS, displ
 
 ## Results
 
+**Process row allocations · M1 Max, macOS 15.7.7, Rust 1.99.1.** Compared `src/sample.rs` at dfb64cf (identical at 72f64f8) with f1b1375. A temporary `rustc -O` harness counted allocation calls and requested bytes through a `System` allocator wrapper. Each pass built 726 invented rows with 119 boundary names and 103 successful simulated basename lookups. Full path was off and nothing was selected. One cold pass and two warm passes used the same sampler; both warm counts matched.
+
+| Row construction and name resolution | Before | After |
+| --- | ---: | ---: |
+| Cold allocation calls | 1,907 | 959 |
+| Cold bytes requested | 200,054 | 183,045 |
+| Warm allocation calls | 1,682 | 727 |
+| Warm bytes requested | 135,889 | 89,868 |
+| Bytes retained after dropping the capture | 28,244 | 39,155 |
+
+Reusing the candidate map kept 10.7 KiB more between passes. Warm allocation calls fell 56.8%, including one avoided status string per row. These counts exclude OS collection and rendering; they do not measure app RSS, CPU or energy. `mise run check` passed on the integrated branch (26 tests).
+
 **Overview and selected-process details · local M1 Max, macOS 15.7.7.** `mise run check` passed (14 tests). Checked invented long-path previews at 1160×740 (15 pt) and 720×360 (20 pt). Still check native interaction and VoiceOver.
 
 - Paired sampler mean: 3.10 → 1.11 ms with batched BSD fallback and network counters. No missing or mismatched stable processes in the comparison; interface totals fell between adjacent sysinfo reads.

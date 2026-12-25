@@ -183,7 +183,7 @@ fn process(p: &Palette, s: &State, i: usize) -> El {
             Pid => r.pid.to_string(),
             Parent => r.parent.to_string(),
             Path => s.path(r).unwrap_or("—").to_owned(),
-            Status => r.status.clone(),
+            Status => r.status.to_owned(),
             Cpu => cpu.clone(),
             Memory => rss.clone(),
             Runtime => runtime.clone(),
@@ -196,7 +196,7 @@ fn process(p: &Palette, s: &State, i: usize) -> El {
                 .font(TextStyle::new(15.0, 450.0))
                 .color(Color::srgb(p.text)),
             Status => {
-                slot = slot.gap(4.0).child(label("•", status_color(p, &r.status)));
+                slot = slot.gap(4.0).child(label("•", status_color(p, r.status)));
                 label(value, p.secondary)
             }
             _ => {
