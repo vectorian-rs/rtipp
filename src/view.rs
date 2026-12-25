@@ -475,7 +475,7 @@ pub fn window(state: &State, cx: &mut Cx<State>) -> El {
         .child(toolbar(p, state, width))
         .child(table::process_list(p, state, width));
     if let Some(i) = state.selection_index() {
-        root = root.child(table::details(p, state, state.at(i)));
+        root = root.child(table::details(p, state, state.at(i), width, height));
     }
     root
 }
