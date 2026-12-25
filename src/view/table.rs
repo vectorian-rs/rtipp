@@ -34,7 +34,10 @@ pub(super) fn process_list(p: &'static Palette, s: &State, width: f32) -> El {
     let table = col()
         .key(TABLE)
         .role("listbox")
-        .label("Processes. 100% CPU equals one logical core. Memory is resident memory.")
+        .label(match s.metric {
+            "Memory" => "Memory view. Processes show resident memory and its share of physical RAM. 100% CPU equals one logical core.",
+            _ => "Processes. 100% CPU equals one logical core. Memory is resident memory.",
+        })
         .focusable(true)
         .on_key(navigate)
         .w_full()
@@ -127,6 +130,11 @@ fn headers(p: &Palette, s: &State) -> El {
     bar
 }
 
+fn memory_percent(rss: Option<u64>, total: u64) -> Option<f32> {
+    let bytes = rss?;
+    (total > 0).then(|| bytes as f32 * 100.0 / total as f32)
+}
+
 fn process(p: &Palette, s: &State, i: usize) -> El {
     let r = s.at(i);
     let id = (r.pid, r.start);
@@ -138,31 +146,12 @@ fn process(p: &Palette, s: &State, i: usize) -> El {
     } else {
         p.alternate
     };
-    let cpu = percent(r.cpu);
-    let rss = r.rss.map_or_else(|| "—".into(), memory);
-    let runtime = r.runtime.map_or_else(|| "—".into(), duration);
-    let mut description = format!(
-        "{}, PID {}, {}, CPU {cpu}, resident memory {rss}, runtime {runtime}",
-        r.name, r.pid, r.status
-    );
-    if s.show_parent {
-        description.push_str(&format!(", parent PID {}", r.parent));
-    }
-    if s.show_path {
-        description.push_str(&format!(
-            ", full path {}",
-            s.path(r).unwrap_or("unavailable")
-        ));
-    }
+    let mut description = String::with_capacity(r.name.len() + 128);
     let pinned = r
         .start
         .is_some_and(|start| s.pins.contains(&(r.pid, start)));
-    if pinned {
-        description.push_str(", pinned");
-    }
     let mut item = line()
         .gap(9.0)
-        .label(description)
         .h(HEIGHT)
         .role("option")
         .a11y_selected(selected)
@@ -178,16 +167,29 @@ fn process(p: &Palette, s: &State, i: usize) -> El {
         item.hover(Color::srgb(p.hover))
     };
     for (column, _, width, growth) in s.columns() {
-        let value = match column {
-            Name => r.name.clone(),
-            Pid => r.pid.to_string(),
-            Parent => r.parent.to_string(),
-            Path => s.path(r).unwrap_or("—").to_owned(),
-            Status => r.status.to_owned(),
-            Cpu => cpu.clone(),
-            Memory => rss.clone(),
-            Runtime => runtime.clone(),
+        let (prefix, value) = match column {
+            Name => ("", r.name.clone()),
+            Pid => (", PID ", r.pid.to_string()),
+            Parent => (", parent PID ", r.parent.to_string()),
+            Path => (", full path ", s.path(r).unwrap_or("—").to_owned()),
+            Status => (", status ", r.status.to_owned()),
+            Cpu => (", CPU ", percent(r.cpu)),
+            Memory => (
+                ", resident memory ",
+                r.rss.map_or_else(|| "—".into(), memory),
+            ),
+            MemoryPercent => (
+                ", share of physical RAM ",
+                percent(memory_percent(r.rss, s.capture.as_ref().unwrap().total)),
+            ),
+            Runtime => (", runtime ", r.runtime.map_or_else(|| "—".into(), duration)),
         };
+        description.push_str(prefix);
+        description.push_str(if column != Name && value == "—" {
+            "unavailable"
+        } else {
+            &value
+        });
         let mut slot = cell(column, width, growth).h(HEIGHT - 2.0);
         let mut content = match column {
             Path => small(value, p.secondary),
@@ -214,7 +216,10 @@ fn process(p: &Palette, s: &State, i: usize) -> El {
         }
         item = item.child(slot.child(content));
     }
-    item
+    if pinned {
+        description.push_str(", pinned");
+    }
+    item.label(description)
 }
 
 fn number(value: String, color: u32) -> El {
@@ -376,6 +381,14 @@ mod tests {
                 .collect();
             assert_eq!(counts, expected);
         }
+    }
+
+    #[test]
+    fn share_of_physical_ram_distinguishes_zero_from_unavailable() {
+        assert_eq!(memory_percent(Some(3 << 30), 8 << 30), Some(37.5));
+        assert_eq!(memory_percent(Some(0), 100), Some(0.0));
+        assert_eq!(memory_percent(None, 100), None);
+        assert_eq!(memory_percent(Some(10), 0), None);
     }
 
     #[test]
