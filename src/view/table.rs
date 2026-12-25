@@ -130,7 +130,7 @@ fn headers(p: &Palette, s: &State) -> El {
 
 fn process(p: &Palette, s: &State, i: usize) -> El {
     let r = s.at(i);
-    let id = (r.pid, r.start);
+    let id = (r.pid, r.start());
     let selected = s.selected == Some(id);
     let bg = if selected {
         p.selected
@@ -146,7 +146,7 @@ fn process(p: &Palette, s: &State, i: usize) -> El {
         "{}, PID {}, {}, CPU {cpu}, resident memory {rss}, runtime {runtime}",
         r.name.as_str(),
         r.pid,
-        r.status
+        r.status()
     );
     if s.show_parent {
         write!(description, ", parent PID {}", r.parent).unwrap();
@@ -156,7 +156,7 @@ fn process(p: &Palette, s: &State, i: usize) -> El {
         description.push_str(s.path(r).unwrap_or("unavailable"));
     }
     let pinned = r
-        .start
+        .start()
         .is_some_and(|start| s.pins.contains(&(r.pid, start)));
     if pinned {
         description.push_str(", pinned");
@@ -185,7 +185,7 @@ fn process(p: &Palette, s: &State, i: usize) -> El {
             Pid => r.pid.to_string(),
             Parent => r.parent.to_string(),
             Path => s.path(r).unwrap_or("—").to_owned(),
-            Status => r.status.to_owned(),
+            Status => r.status().to_owned(),
             Cpu => std::mem::take(&mut cpu),
             Memory => std::mem::take(&mut rss),
             Runtime => std::mem::take(&mut runtime),
@@ -198,7 +198,7 @@ fn process(p: &Palette, s: &State, i: usize) -> El {
                 .font(TextStyle::new(15.0, 450.0))
                 .color(Color::srgb(p.text)),
             Status => {
-                slot = slot.gap(4.0).child(label("•", status_color(p, r.status)));
+                slot = slot.gap(4.0).child(label("•", status_color(p, r.status())));
                 label(value, p.secondary)
             }
             _ => {
@@ -250,7 +250,7 @@ pub(super) fn details(p: &Palette, s: &State, r: &Row) -> El {
             .wrap_anywhere()
             .selectable(true),
     );
-    if let Some(start) = r.start {
+    if let Some(start) = r.start() {
         let id = (r.pid, start);
         heading = heading.child(
             action(
@@ -289,7 +289,7 @@ pub(super) fn details(p: &Palette, s: &State, r: &Row) -> El {
         r.pid,
         r.parent,
         r.uid,
-        r.status,
+        r.status(),
         percent(r.cpu),
         r.rss.map_or_else(|| "—".into(), memory),
         r.runtime.map_or_else(|| "—".into(), duration)

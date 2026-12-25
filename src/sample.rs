@@ -69,9 +69,9 @@ pub struct Row {
     pub pid: u32,
     pub parent: u32,
     pub uid: u32,
-    pub start: Option<u64>, // Unix microseconds, also used for selection identity.
+    pub start: Option<std::num::NonZeroU64>, // Unix microseconds, also used for selection identity.
     pub name: ProcessName,
-    pub status: &'static str,
+    pub status: u32,
     pub cpu: Option<f32>,
     pub rss: Option<u64>,
     pub runtime: Option<u64>,
@@ -355,8 +355,12 @@ fn usage(
 }
 
 impl Row {
+    pub fn start(&self) -> Option<u64> {
+        self.start.map(std::num::NonZeroU64::get)
+    }
+
     fn identity(&self) -> Option<Identity> {
-        Some((self.pid, self.start?))
+        Some((self.pid, self.start()?))
     }
 
     fn set_start(&mut self, seconds: u64, micros: u64, now: u64) -> Option<u64> {
@@ -364,9 +368,9 @@ impl Row {
             return None;
         }
         let start = seconds.checked_mul(1_000_000)?.checked_add(micros)?;
-        self.start = Some(start);
+        self.start = std::num::NonZeroU64::new(start);
         self.runtime = now.checked_sub(start).map(|us| us / 1_000_000);
-        self.start
+        self.start()
     }
 
     fn set_name(&mut self, name: &[u8], comm: &[u8], candidates: &mut Candidates, index: usize) {
@@ -389,8 +393,8 @@ impl Row {
         }
     }
 
-    fn new(pid: i32, parent: u32, uid: u32, status: u32) -> Self {
-        let status = match status {
+    pub fn status(&self) -> &'static str {
+        match self.status {
             1 => "Starting",
             // SRUN does not guarantee execution, nor does zero running threads prove sleep.
             2 => "Runnable",
@@ -398,7 +402,10 @@ impl Row {
             4 => "Stopped",
             5 => "Zombie",
             _ => "—",
-        };
+        }
+    }
+
+    fn new(pid: i32, parent: u32, uid: u32, status: u32) -> Self {
         Self {
             pid: pid as u32,
             parent,
@@ -587,15 +594,15 @@ mod tests {
         let mut row = Row::new(42, 1, 501, 4);
         row.set_name(&[], b"example\0", &mut Candidates::new(), 0);
         assert_eq!(row.name.as_str(), "example");
-        assert_eq!(row.status, "Stopped");
-        assert!(row.start.is_none() && row.runtime.is_none());
+        assert_eq!(row.status(), "Stopped");
+        assert!(row.start().is_none() && row.runtime.is_none());
         assert!(row.cpu.is_none() && row.rss.is_none());
     }
 
     #[test]
     fn bsd_only() {
         let mut row = Row::new(42, 1, 501, 2);
-        assert_eq!(row.status, "Runnable");
+        assert_eq!(row.status(), "Runnable");
         assert_eq!(row.set_start(0, 0, 1), None);
         assert_eq!(row.set_start(1, 999_999, 2_000_000), Some(1_999_999));
         assert_eq!(row.runtime, Some(0));
@@ -620,7 +627,7 @@ mod tests {
     fn raw_boundaries_are_candidates_not_proof() {
         let prefix = |name: &[u8], comm: &[u8]| {
             let mut row = Row::new(1, 0, 0, 2);
-            row.start = Some(1);
+            row.start = std::num::NonZeroU64::new(1);
             let mut candidates = Candidates::new();
             row.set_name(name, comm, &mut candidates, 0);
             candidates.remove(&(1, 1)).map(|(_, raw)| raw)
@@ -670,7 +677,7 @@ mod tests {
         assert_eq!(buf.len(), 32);
         for &(pid, start) in ids {
             let mut row = Row::new(pid as i32, 1, 501, 2);
-            row.start = Some(start);
+            row.start = std::num::NonZeroU64::new(start);
             row.set_name(buf.as_bytes(), &[], &mut s.candidates, rows.len());
             rows.push(row);
         }
@@ -698,7 +705,7 @@ mod tests {
         let mut sampler = Sampler::new();
         let mut capture = fixture(&mut sampler, &[], PREFIX);
         let mut row = Row::new(42, 1, 501, 2);
-        row.start = Some(1);
+        row.start = std::num::NonZeroU64::new(1);
         let mut raw = [b'x'; 32];
         raw[31] = 0xc3;
         row.set_name(&raw, &[], &mut sampler.candidates, 0);
@@ -802,11 +809,11 @@ mod tests {
         assert!(first.overview.cores.iter().all(Option::is_none));
         assert!(first.overview.rates.is_none());
         let row = own(&first);
-        assert!(row.start.is_some() && row.runtime.is_some() && row.rss.is_some_and(|v| v > 0));
-        assert!(!row.name.as_str().is_empty() && !row.status.is_empty());
+        assert!(row.start().is_some() && row.runtime.is_some() && row.rss.is_some_and(|v| v > 0));
+        assert!(!row.name.as_str().is_empty() && !row.status().is_empty());
         assert_eq!(row.uid, unsafe { libc::geteuid() });
         assert_eq!(row.parent, unsafe { libc::getppid() } as u32);
-        let start = row.start.unwrap();
+        let start = row.start().unwrap();
         let buffer = sampler.processes.as_ptr();
         assert!(
             sampler

@@ -174,7 +174,7 @@ impl State {
                     capture
                         .rows
                         .iter()
-                        .any(|r| r.pid == pid && r.start == Some(start))
+                        .any(|r| r.pid == pid && r.start() == Some(start))
                 });
                 self.capture = Some(capture);
                 self.reorder();
