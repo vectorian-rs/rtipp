@@ -1,6 +1,7 @@
 use super::*;
 use rune::tok::Family;
 use rune::{GrowthSpec, ScrollSpec};
+use std::fmt::Write;
 
 const HEIGHT: f32 = 34.0;
 
@@ -138,9 +139,9 @@ fn process(p: &Palette, s: &State, i: usize) -> El {
     } else {
         p.alternate
     };
-    let cpu = percent(r.cpu);
-    let rss = r.rss.map_or_else(|| "—".into(), memory);
-    let runtime = r.runtime.map_or_else(|| "—".into(), duration);
+    let mut cpu = percent(r.cpu);
+    let mut rss = r.rss.map_or_else(|| "—".into(), memory);
+    let mut runtime = r.runtime.map_or_else(|| "—".into(), duration);
     let mut description = format!(
         "{}, PID {}, {}, CPU {cpu}, resident memory {rss}, runtime {runtime}",
         r.name.as_str(),
@@ -148,13 +149,11 @@ fn process(p: &Palette, s: &State, i: usize) -> El {
         r.status
     );
     if s.show_parent {
-        description.push_str(&format!(", parent PID {}", r.parent));
+        write!(description, ", parent PID {}", r.parent).unwrap();
     }
     if s.show_path {
-        description.push_str(&format!(
-            ", full path {}",
-            s.path(r).unwrap_or("unavailable")
-        ));
+        description.push_str(", full path ");
+        description.push_str(s.path(r).unwrap_or("unavailable"));
     }
     let pinned = r
         .start
@@ -181,19 +180,20 @@ fn process(p: &Palette, s: &State, i: usize) -> El {
     };
     for (column, _, width, growth) in s.columns() {
         let value = match column {
+            Name if pinned => format!("★ {}", r.name.as_str()),
             Name => r.name.as_str().to_owned(),
             Pid => r.pid.to_string(),
             Parent => r.parent.to_string(),
             Path => s.path(r).unwrap_or("—").to_owned(),
             Status => r.status.to_owned(),
-            Cpu => cpu.clone(),
-            Memory => rss.clone(),
-            Runtime => runtime.clone(),
+            Cpu => std::mem::take(&mut cpu),
+            Memory => std::mem::take(&mut rss),
+            Runtime => std::mem::take(&mut runtime),
         };
         let mut slot = cell(column, width, growth).h(HEIGHT - 2.0);
         let mut content = match column {
             Path => small(value, p.secondary),
-            Name if pinned => label(format!("★ {value}"), p.accent),
+            Name if pinned => label(value, p.accent),
             Name => text(value)
                 .font(TextStyle::new(15.0, 450.0))
                 .color(Color::srgb(p.text)),
