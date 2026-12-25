@@ -3,6 +3,8 @@ use std::collections::HashMap;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use sysinfo::{MINIMUM_CPU_UPDATE_INTERVAL, MemoryRefreshKind, System};
 
+mod gpu;
+
 pub struct Capture {
     pub at: SystemTime,
     pub cpu: Option<f32>,
@@ -14,6 +16,7 @@ pub struct Capture {
 
 #[derive(Default)]
 pub struct Overview {
+    pub gpu: gpu::Reading,
     pub cores: Vec<Option<f32>>,
     pub free: u64,
     pub available: u64,
@@ -121,6 +124,7 @@ pub struct Sampler {
     candidates: Candidates,
     names: HashMap<Identity, CachedName>,
     system: System,
+    gpu: Option<gpu::Device>,
     network: Option<Counters>,
     last: Option<Instant>,
     previous: HashMap<Identity, Previous>,
@@ -134,6 +138,7 @@ impl Sampler {
             candidates: Candidates::new(),
             names: HashMap::new(),
             system: System::new(),
+            gpu: gpu::Device::open(),
             network: None,
             last: None,
             previous: HashMap::new(),
@@ -171,6 +176,7 @@ impl Sampler {
         // SAFETY: the buffer holds exactly the three requested load averages.
         let loaded = unsafe { libc::getloadavg(load.as_mut_ptr(), 3) } == 3;
         let overview = Overview {
+            gpu: self.gpu.as_ref().map(gpu::Device::read).unwrap_or_default(),
             cores: self
                 .system
                 .cpus()
