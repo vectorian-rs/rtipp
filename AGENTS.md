@@ -4,6 +4,12 @@ Build a small, read-only process monitor for M-series Macs. Users should be able
 
 **Ponytail mode:** solve the whole task with as little clear code as possible. Be lazy about the solution, never about checking it.
 
+## Tooling and assignments
+
+- Start with [mise tasks](mise.toml): `mise run check` verifies and bundles the app, `mise run app` checks and launches it, and `mise run complexity` compares committed revisions. Reuse the [existing TypeScript tools](scripts/) for benchmarks and syntax analysis.
+- If new automation is necessary, use TypeScript with Bun under `scripts/` and expose repeatable tasks through mise. Do not write shell scripts or paste command chains into assignments.
+- Give agents the outcome, scope, acceptance criteria and handoff expectations. Let the agent choose the tools and implementation from this guide and the repository.
+
 ## Start here
 
 - Read [SPEC.md](docs/SPEC.md) and [current assignments](docs/PLAN.md#assignments). One PM coordinates two workers. If you have no role or your assignment is blocked, ask the PM. Never claim the next unchecked item yourself.
