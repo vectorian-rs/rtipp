@@ -10,22 +10,13 @@ fn trace(
     let Some(last) = history.points.back().filter(|_| max > 0.) else {
         return rune::Shape::new();
     };
-    // One horizontal unit per second, anchored to the frozen capture rather than the clock.
-    let mut shape = rune::Shape::with_capacity(history.points.len()).view_box(120., 19.);
-    let mut previous = None;
+    // Inset the endpoints so the first and newest dots aren't clipped.
+    let mut shape = rune::Shape::with_capacity(history.points.len()).view_box(124., 19.);
     for point in &history.points {
-        let Some(v) = value(point) else {
-            previous = None;
-            continue;
-        };
-        let x = 120. - (last.sampled - point.sampled).as_secs_f32();
+        let Some(v) = value(point) else { continue };
+        let x = 122. - (last.sampled - point.sampled).as_secs_f32();
         let y = 17. - 15. * (v / max).clamp(0., 1.) as f32;
-        // A short round mark keeps an isolated reading visible without implying duration.
-        let start = previous
-            .filter(|_| !point.gap_before)
-            .unwrap_or([x, y + 0.6]);
-        shape = shape.segment(start, [x, y], 1.8, rune::LineCap::Round, color);
-        previous = Some([x, y]);
+        shape = shape.segment([x, y], [x, y], 2., rune::LineCap::Round, color);
     }
     shape
 }
@@ -277,15 +268,11 @@ fn gpu_panel(
     } else {
         160.0
     };
-    let card = metric_button(
-        panel(p, "GPU", min_width, 1.0, Some(gpu.usage)),
-        "GPU",
-        false,
-        "summary",
-    )
-    .child(trend(p, history, "GPU utilization", 100., |pt| {
-        pt.gpu_percent.map(f64::from)
-    }));
+    let card = panel(p, "GPU", min_width, 1.0, Some(gpu.usage))
+        .key("summary-GPU")
+        .child(trend(p, history, "GPU utilization", 100., |pt| {
+            pt.gpu_percent.map(f64::from)
+        }));
     if !detailed {
         return card;
     }
@@ -406,7 +393,7 @@ pub(super) fn summary(
         return gpu_view(p, &capture.overview, history, height);
     }
     let detailed = width >= 1040.0 && height >= 510.0;
-    let [cpu_name, _, memory_name, storage_name] = METRICS;
+    let [cpu_name, memory_name, storage_name] = METRICS;
     let card = |name, width, growth, usage| {
         let active = selected == name;
         let mut el = panel(p, name, width, growth, usage);
@@ -440,7 +427,7 @@ pub(super) fn summary(
                 capture.total as f64 / (1 << 30) as f64
             ),
         ));
-        let strip = strip.child(cpu).child(gpu).child(memory);
+        let strip = strip.child(cpu).child(memory).child(gpu);
         return if stacked {
             col()
                 .w_full()
@@ -474,9 +461,9 @@ pub(super) fn summary(
     );
     strip
         .child(cpu)
-        .child(gpu)
         .child(memory_panel.child(stat(p, "Available", memory(info.available))))
         .child(storage)
+        .child(gpu)
         .child(system)
 }
 
@@ -492,7 +479,7 @@ mod tests {
     }
 
     #[test]
-    fn trace_uses_elapsed_time_and_breaks_at_missing_and_paused_samples() {
+    fn dots_use_elapsed_time_and_skip_missing_samples() {
         let mut history = History::default();
         let draw = |h: &History| trace(h, Color::WHITE, 100., |pt| pt.cpu_percent.map(f64::from));
         assert!(draw(&history).ops.is_empty());
@@ -516,19 +503,20 @@ mod tests {
             });
         }
         let shape = draw(&history);
-        let segments = shape.ops.iter().map(|op| {
-            let rune::shape::Op::Segment { a, b, .. } = op else {
+        let dots = shape.ops.iter().map(|op| {
+            let rune::shape::Op::Segment {
+                a,
+                b,
+                cap: rune::LineCap::Round,
+                ..
+            } = op
+            else {
                 panic!()
             };
-            (a[0], b[0], b[1])
+            assert_eq!(a, b);
+            *a
         });
-        assert!(segments.eq([
-            (0., 0., 17.),
-            (0., 3., 2.),
-            (18., 18., 9.5),
-            (115., 115., 13.25),
-            (115., 120., 17.)
-        ]));
+        assert!(dots.eq([[2., 17.], [5., 2.], [20., 9.5], [117., 13.25], [122., 17.]]));
     }
 
     #[test]
@@ -655,7 +643,7 @@ mod tests {
     }
 
     #[test]
-    fn gpu_card_follows_cpu_without_overlap() {
+    fn gpu_follows_the_last_process_card_without_overlap() {
         for (width, height, font) in [
             (1160., 740., 15),
             (1040., 510., 15),
@@ -672,14 +660,15 @@ mod tests {
                         .unwrap()
                         .rect
                 };
-                let cpu = rect("summary-CPU");
+                let last = if width >= 1040. {
+                    rect("summary-Storage")
+                } else {
+                    rect("summary-Memory")
+                };
                 let gpu = rect("summary-GPU");
-                assert_eq!(cpu[1], gpu[1]);
-                assert!(cpu[0] + cpu[2] <= gpu[0]);
-                let last = rect("summary-Memory");
-                assert!(
-                    last[0] + last[2] <= width * f32::from(DEFAULT_SIZE) / f32::from(font) + 1.0
-                );
+                assert_eq!(last[1], gpu[1]);
+                assert!(last[0] + last[2] <= gpu[0]);
+                assert!(gpu[0] + gpu[2] <= width * f32::from(DEFAULT_SIZE) / f32::from(font) + 1.0);
             }
         }
     }

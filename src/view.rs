@@ -324,7 +324,7 @@ fn label(value: impl Into<String>, color: u32) -> El {
         .color(Color::srgb(color))
 }
 
-pub(super) const METRICS: [&str; 4] = ["CPU", "GPU", "Memory", "Storage"];
+pub(super) const METRICS: [&str; 3] = ["CPU", "Memory", "Storage"];
 
 fn metric_button(el: El, name: &'static str, active: bool, source: &str) -> El {
     el.key(format!("{source}-{name}"))
@@ -717,10 +717,38 @@ mod tests {
     }
 
     #[test]
+    fn project_link_is_separate_from_the_cpu_selector() {
+        let mut rt = rune::Runtime::new(state(), window, (1160., 740.), rune::Env::new(true, 1.));
+        rt.frame(0.);
+        let elements = rt.elements();
+        let rect = |key| {
+            elements
+                .iter()
+                .find(|e| e.key.as_deref() == Some(key))
+                .unwrap()
+                .rect
+        };
+        let [x, _, w, _] = rect("project-link");
+        assert!(x + w + 12. <= rect("selector-CPU")[0]);
+        assert!(rt.take_url_requests().is_empty());
+        click(&mut rt, "project-link");
+        assert_eq!(
+            rt.take_url_requests(),
+            ["https://github.com/vectorian-rs/rtipp"]
+        );
+    }
+
+    #[test]
     fn selector_and_summary_share_selection() {
         let mut rt =
             rune::Runtime::new(state(), window, (1160.0, 740.0), rune::Env::new(true, 1.0));
         rt.frame(0.0);
+        assert!(
+            rt.elements()
+                .iter()
+                .all(|e| e.key.as_deref() != Some("selector-GPU"))
+        );
+        click(&mut rt, "summary-GPU");
         assert_eq!(rt.state.metric, "CPU");
         for source in ["summary", "selector", "cycle-metric"] {
             let compact = source == "cycle-metric";
@@ -728,12 +756,7 @@ mod tests {
                 rt = rune::Runtime::new(state(), window, (720.0, 480.0), rune::Env::new(true, 1.0));
                 rt.frame(0.0);
             }
-            let names = if compact {
-                ["GPU", "Memory", "Storage", "CPU"]
-            } else {
-                ["Memory", "Storage", "CPU", "GPU"]
-            };
-            for name in names {
+            for name in ["Memory", "Storage", "CPU"] {
                 let key = if compact {
                     source.to_string()
                 } else {
@@ -743,14 +766,6 @@ mod tests {
                 assert_eq!(rt.state.metric, name, "{key}");
                 assert!(rt.state.descending);
                 match name {
-                    "GPU" => {
-                        assert_eq!(rt.state.order, [2, 3, 1, 0]);
-                        assert!(
-                            rt.elements()
-                                .iter()
-                                .any(|e| e.text.as_deref() == Some("No GPU utilization samples"))
-                        );
-                    }
                     "Memory" => assert_eq!(rt.state.order, [0, 1, 2, 3]),
                     "Storage" => assert!(rt.state.column == ReadRate),
                     _ => assert_eq!(rt.state.order, [2, 3, 1, 0]),
@@ -772,7 +787,7 @@ mod tests {
         s.reorder();
         let mut rt = rune::Runtime::new(s, window, (720.0, 360.0), rune::Env::new(true, 1.0));
         rt.frame(0.0);
-        for key in [Key::Tab, Key::Enter, Key::Enter, Key::Enter] {
+        for key in [Key::Tab, Key::Enter, Key::Enter] {
             rt.key(KeyEvent {
                 key,
                 mods: Default::default(),
