@@ -363,7 +363,20 @@ pub fn window(state: &State, cx: &mut Cx<State>) -> El {
     if let Some(capture) = &state.capture
         && height >= min_height
     {
-        root = root.child(overview::summary(p, capture, width, height, state.metric));
+        let points = &state.history.points;
+        let version = (
+            capture.at,
+            points.front().map(|p| p.sampled),
+            points.back().map(|p| p.sampled),
+            points.len(),
+            state.metric,
+            p.surface,
+            width.to_bits(),
+            height.to_bits(),
+        );
+        root = root.child(rune::memo("overview", version, || {
+            overview::summary(p, capture, width, height, state.metric, &state.history)
+        }));
     }
     root = root
         .child(controls::toolbar(p, state, width))

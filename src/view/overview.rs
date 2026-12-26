@@ -1,4 +1,51 @@
 use super::*;
+use crate::history::{History, Point};
+
+fn trace(
+    history: &History,
+    color: Color,
+    max: f64,
+    value: fn(&Point) -> Option<f64>,
+) -> rune::Shape {
+    let Some(last) = history.points.back().filter(|_| max > 0.) else {
+        return rune::Shape::new();
+    };
+    // One horizontal unit per second, anchored to the frozen capture rather than the clock.
+    let mut shape = rune::Shape::with_capacity(history.points.len()).view_box(120., 19.);
+    let mut previous = None;
+    for point in &history.points {
+        let Some(v) = value(point) else {
+            previous = None;
+            continue;
+        };
+        let x = 120. - (last.sampled - point.sampled).as_secs_f32();
+        let y = 17. - 15. * (v / max).clamp(0., 1.) as f32;
+        // A short round mark keeps an isolated reading visible without implying duration.
+        let start = previous
+            .filter(|_| !point.gap_before)
+            .unwrap_or([x, y + 0.6]);
+        shape = shape.segment(start, [x, y], 1.8, rune::LineCap::Round, color);
+        previous = Some([x, y]);
+    }
+    shape
+}
+
+fn trend(
+    p: &Palette,
+    history: &History,
+    name: &str,
+    max: f64,
+    value: fn(&Point) -> Option<f64>,
+) -> El {
+    let description = format!("{name}, last 2 minutes");
+    rune::canvas(trace(history, Color::srgb(p.accent), max, value))
+        .w_full()
+        .h(19.)
+        .radius(3.)
+        .fill(Color::srgb(p.alternate))
+        .help(&description)
+        .label(description)
+}
 
 fn system_color(p: &Palette, value: f32) -> u32 {
     match value {
@@ -87,7 +134,7 @@ fn core_meter(p: &Palette, index: usize, usage: Option<f32>, columns: usize) -> 
     let mut core = row()
         .grow(1.0)
         .min_w(0.0)
-        .h(19.0)
+        .h(16.0)
         .gap(5.0)
         .center_y()
         .label(format!("Core {index}: {}", percent(usage)))
@@ -102,7 +149,7 @@ fn core_meter(p: &Palette, index: usize, usage: Option<f32>, columns: usize) -> 
 
 fn core_grid(p: &Palette, cores: &[Option<f32>]) -> El {
     let columns = cores.len().div_ceil(6).max(2);
-    let mut grid = col().w_full().gap(2.0);
+    let mut grid = col().w_full().gap(1.0);
     for (i, chunk) in cores.chunks(columns).enumerate() {
         let mut line = row().w_full().gap(12.0);
         for (j, &usage) in chunk.iter().enumerate() {
@@ -116,8 +163,7 @@ fn core_grid(p: &Palette, cores: &[Option<f32>]) -> El {
     grid
 }
 
-fn capacity(p: &Palette, card: El, usage: Option<f32>, values: Option<[u64; 3]>) -> El {
-    let mut card = card.child(meter_line(p, usage));
+fn capacity(p: &Palette, mut card: El, values: Option<[u64; 3]>) -> El {
     for (i, name) in ["Total", "Used", "Free"].into_iter().enumerate() {
         card = card.child(stat(
             p,
@@ -128,7 +174,13 @@ fn capacity(p: &Palette, card: El, usage: Option<f32>, values: Option<[u64; 3]>)
     card
 }
 
-fn system_panel(p: &Palette, info: &crate::sample::Overview, stacked: bool, detailed: bool) -> El {
+fn system_panel(
+    p: &Palette,
+    info: &crate::sample::Overview,
+    stacked: bool,
+    detailed: bool,
+    history: &History,
+) -> El {
     let (rx, tx) = info
         .rates
         .map_or_else(|| ("—".into(), "—".into()), |(rx, tx)| (rate(rx), rate(tx)));
@@ -157,11 +209,35 @@ fn system_panel(p: &Palette, info: &crate::sample::Overview, stacked: bool, deta
         None,
     )
     .label(description)
-    .child(stat(p, "↓ Receive", rx))
-    .child(stat(p, "↑ Send", tx));
+    .child(stat(p, "↓ Receive", rx));
+    let send = stat(p, "↑ Send", tx);
     if !detailed {
-        return panel;
+        return panel.child(send);
     }
+    let peak = history
+        .points
+        .iter()
+        .filter_map(|pt| pt.rx_tx_bytes_per_sec)
+        .fold(1.0_f64, |peak, (rx, tx)| peak.max(rx).max(tx));
+    let scale = rate(peak);
+    let panel = panel
+        .child(
+            trend(
+                p,
+                history,
+                &format!("Receive, scale 0–{scale}"),
+                peak,
+                |pt| Some(pt.rx_tx_bytes_per_sec?.0),
+            )
+            .h(14.),
+        )
+        .child(send)
+        .child(
+            trend(p, history, &format!("Send, scale 0–{scale}"), peak, |pt| {
+                Some(pt.rx_tx_bytes_per_sec?.1)
+            })
+            .h(14.),
+        );
     let minutes = info.uptime / 60;
     let uptime = format!(
         "{}d {}h {}m",
@@ -185,7 +261,13 @@ fn system_panel(p: &Palette, info: &crate::sample::Overview, stacked: bool, deta
     panel.child(stat(p, "Uptime", uptime)).child(load)
 }
 
-fn gpu_panel(p: &Palette, info: &crate::sample::Overview, detailed: bool, width: f32) -> El {
+fn gpu_panel(
+    p: &Palette,
+    info: &crate::sample::Overview,
+    detailed: bool,
+    width: f32,
+    history: &History,
+) -> El {
     let gpu = &info.gpu;
     let wide = width >= 1080.0;
     let min_width = if !detailed {
@@ -197,7 +279,9 @@ fn gpu_panel(p: &Palette, info: &crate::sample::Overview, detailed: bool, width:
     };
     let card = panel(p, "GPU", min_width, 1.0, Some(gpu.usage))
         .key("summary-GPU")
-        .child(meter_line(p, gpu.usage));
+        .child(trend(p, history, "GPU utilization", 100., |pt| {
+            pt.gpu_percent.map(f64::from)
+        }));
     if !detailed {
         return card;
     }
@@ -227,6 +311,7 @@ pub(super) fn summary(
     width: f32,
     height: f32,
     selected: &str,
+    history: &History,
 ) -> El {
     let detailed = width >= 1040.0 && height >= 510.0;
     let [cpu_name, memory_name, storage_name] = METRICS;
@@ -241,13 +326,19 @@ pub(super) fn summary(
     let info = &capture.overview;
     let ram = (capture.total > 0).then(|| capture.used as f32 * 100.0 / capture.total as f32);
     let stacked = width < 700.0;
-    let system = system_panel(p, info, stacked, detailed);
-    let cpu = card(cpu_name, 240.0, 4.0, Some(capture.cpu));
+    let system = system_panel(p, info, stacked, detailed, history);
+    let cpu = card(cpu_name, 240.0, 4.0, Some(capture.cpu)).child(trend(
+        p,
+        history,
+        "CPU utilization",
+        100.,
+        |pt| pt.cpu_percent.map(f64::from),
+    ));
     let mut memory_panel = card(memory_name, 160.0, 1.0, Some(ram));
     let strip = row().w_full().px(16.0).pt(10.0).gap(8.0);
-    let gpu = gpu_panel(p, info, detailed, width);
+    let gpu = gpu_panel(p, info, detailed, width, history);
     if !detailed {
-        let cpu = cpu.min_w(116.0).child(meter_line(p, capture.cpu));
+        let cpu = cpu.min_w(116.0);
         let memory = memory_panel.min_w(210.0).child(stat(
             p,
             "Used",
@@ -275,14 +366,18 @@ pub(super) fn summary(
     let mut storage = card(storage_name, 160.0, 1.0, Some(storage_pct));
     memory_panel = capacity(
         p,
-        memory_panel,
-        ram,
+        memory_panel.child(trend(
+            p,
+            history,
+            "Used physical memory",
+            capture.total as f64,
+            |pt| Some(pt.used_bytes as f64),
+        )),
         Some([capture.total, capture.used, info.free]),
     );
     storage = capacity(
         p,
-        storage,
-        storage_pct,
+        storage.child(meter_line(p, storage_pct)),
         info.storage.map(|(t, f)| [t, t - f, f]),
     );
     strip
@@ -302,6 +397,107 @@ mod tests {
         assert_eq!(rate(0.0), "0 B/s");
         assert_eq!(rate(1536.0), "1.5 KiB/s");
         assert_eq!(rate(1048576.0), "1.0 MiB/s");
+    }
+
+    #[test]
+    fn trace_uses_elapsed_time_and_breaks_at_missing_and_paused_samples() {
+        let mut history = History::default();
+        let draw = |h: &History| trace(h, Color::WHITE, 100., |pt| pt.cpu_percent.map(f64::from));
+        assert!(draw(&history).ops.is_empty());
+        let start = std::time::Instant::now();
+        for (sec, cpu, gap) in [
+            (0, Some(0.), false),
+            (3, Some(100.), false),
+            (8, None, false),
+            (18, Some(50.), false),
+            (115, Some(25.), true),
+            (120, Some(0.), false),
+        ] {
+            history.push(Point {
+                sampled: start + std::time::Duration::from_secs(sec),
+                at: UNIX_EPOCH,
+                gap_before: gap,
+                cpu_percent: cpu,
+                gpu_percent: None,
+                used_bytes: 0,
+                rx_tx_bytes_per_sec: None,
+            });
+        }
+        let shape = draw(&history);
+        let segments = shape.ops.iter().map(|op| {
+            let rune::shape::Op::Segment { a, b, .. } = op else {
+                panic!()
+            };
+            (a[0], b[0], b[1])
+        });
+        assert!(segments.eq([
+            (0., 0., 17.),
+            (0., 3., 2.),
+            (18., 18., 9.5),
+            (115., 115., 13.25),
+            (115., 120., 17.)
+        ]));
+    }
+
+    #[test]
+    fn history_layout() {
+        for (width, height, font, count, theme) in [
+            (1160., 740., 15, 5, Theme::Midnight),
+            (1040., 510., 15, 5, Theme::Wheat),
+            (720., 360., 15, 2, Theme::Paper),
+            (720., 520., 20, 2, Theme::Graphite),
+            (720., 360., 20, 0, Theme::Midnight),
+        ] {
+            let mut s = State::new();
+            s.theme = theme;
+            s.font_size = font;
+            s.paused = true;
+            let mut capture = crate::Capture {
+                at: UNIX_EPOCH,
+                cpu: Some(50.),
+                used: 12 << 30,
+                total: 16 << 30,
+                rows: vec![],
+                overview: crate::sample::Overview {
+                    cores: vec![Some(50.); 12],
+                    rates: Some((1536., 512.)),
+                    ..Default::default()
+                },
+            };
+            capture.overview.gpu.usage = Some(25.);
+            let start = std::time::Instant::now();
+            for sec in (0..=120).step_by(3) {
+                capture.cpu = Some(if sec == 30 || (60..90).contains(&sec) {
+                    95.
+                } else {
+                    50.
+                });
+                s.history.push(Point::new(
+                    start + std::time::Duration::from_secs(sec),
+                    &capture,
+                    sec == 45,
+                ));
+            }
+            s.capture = Some(capture);
+            let mut rt = rune::Runtime::new(s, window, (width, height), rune::Env::new(true, 1.));
+            rt.frame(0.);
+            rt.frame(3.);
+            let elements = rt.elements();
+            let graphs = elements.iter().filter(|e| {
+                e.label
+                    .as_deref()
+                    .is_some_and(|s| s.ends_with("last 2 minutes"))
+            });
+            assert_eq!(graphs.clone().count(), count, "{width}x{height}");
+            for graph in graphs {
+                let [x, y, w, h] = graph.rect;
+                assert!(
+                    w >= 80. && x + w <= width * 15. / font as f32 && y + h <= 240.,
+                    "{:?}",
+                    graph.rect
+                );
+            }
+        }
     }
 
     fn preview(
