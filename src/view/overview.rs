@@ -10,22 +10,13 @@ fn trace(
     let Some(last) = history.points.back().filter(|_| max > 0.) else {
         return rune::Shape::new();
     };
-    // One horizontal unit per second, anchored to the frozen capture rather than the clock.
-    let mut shape = rune::Shape::with_capacity(history.points.len()).view_box(120., 19.);
-    let mut previous = None;
+    // Inset the endpoints so the first and newest dots aren't clipped.
+    let mut shape = rune::Shape::with_capacity(history.points.len()).view_box(124., 19.);
     for point in &history.points {
-        let Some(v) = value(point) else {
-            previous = None;
-            continue;
-        };
-        let x = 120. - (last.sampled - point.sampled).as_secs_f32();
+        let Some(v) = value(point) else { continue };
+        let x = 122. - (last.sampled - point.sampled).as_secs_f32();
         let y = 17. - 15. * (v / max).clamp(0., 1.) as f32;
-        // A short round mark keeps an isolated reading visible without implying duration.
-        let start = previous
-            .filter(|_| !point.gap_before)
-            .unwrap_or([x, y + 0.6]);
-        shape = shape.segment(start, [x, y], 1.8, rune::LineCap::Round, color);
-        previous = Some([x, y]);
+        shape = shape.segment([x, y], [x, y], 2., rune::LineCap::Round, color);
     }
     shape
 }
@@ -305,6 +296,91 @@ fn gpu_panel(
     }
 }
 
+fn gpu_chart(p: &Palette, history: &History, tall: bool, empty: bool) -> El {
+    let mut chart = row().w_full().h(if tall { 100. } else { 38. });
+    if empty {
+        return chart
+            .center()
+            .child(small("No GPU utilization samples", p.muted));
+    }
+    if tall {
+        let scale = col()
+            .h_full()
+            .justify_between()
+            .child(small("100%", p.muted))
+            .child(small("50%", p.muted))
+            .child(small("0%", p.muted));
+        chart = chart.gap(10.).child(scale);
+    }
+    let line = trend(p, history, "GPU utilization, 0–100%", 100., |pt| {
+        pt.gpu_percent.map(f64::from)
+    });
+    chart.child(line.h_full().shrink().min_w(0.))
+}
+
+fn gpu_view(p: &Palette, info: &crate::sample::Overview, history: &History, height: f32) -> El {
+    let gpu = &info.gpu;
+    let mut min = 100_f32;
+    let mut max = 0_f32;
+    let mut sum = 0.;
+    let mut count = 0;
+    for value in history.points.iter().filter_map(|pt| pt.gpu_percent) {
+        min = min.min(value);
+        max = max.max(value);
+        sum += value;
+        count += 1;
+    }
+    let model = gpu.model.as_deref().unwrap_or("—");
+    let cores = gpu.cores.map_or_else(|| "—".into(), |n| n.to_string());
+    let shared = gpu.shared.map_or_else(|| "—".into(), memory);
+    let heading = row()
+        .w_full()
+        .center_y()
+        .gap(14.)
+        .child(label("System GPU", p.text))
+        .child(
+            small(model, p.secondary)
+                .grow(1.)
+                .shrink()
+                .min_w(0.)
+                .truncate()
+                .help_when_truncated(model),
+        )
+        .child(small(format!("Cores  {cores}"), p.secondary))
+        .child(small(format!("Shared RAM  {shared}"), p.secondary));
+    let mut stats = row().w_full().center_y().justify_between();
+    for (name, value) in [
+        ("Current", gpu.usage),
+        ("Min", (count > 0).then_some(min)),
+        ("Max", (count > 0).then_some(max)),
+        ("Avg", (count > 0).then(|| sum / count as f32)),
+    ] {
+        stats = stats.child(
+            row()
+                .gap(6.)
+                .child(small(name, p.muted))
+                .child(small(percent(value), p.text)),
+        );
+    }
+    let stats = stats.child(small("Last 2 min", p.muted)).help(format!(
+        "Min, max and arithmetic mean of {count} available GPU readings"
+    ));
+    row().w_full().px(16.).pt(8.).child(
+        col()
+            .key("gpu-view")
+            .w_full()
+            .px(12.)
+            .py(8.)
+            .gap(5.)
+            .radius(10.)
+            .fill(Color::srgb(p.surface))
+            .border(1., Color::srgb(p.border))
+            .child(heading)
+            .child(gpu_chart(p, history, height >= 510., count == 0))
+            .child(stats),
+    )
+}
+
 pub(super) fn summary(
     p: &Palette,
     capture: &crate::Capture,
@@ -313,6 +389,9 @@ pub(super) fn summary(
     selected: &str,
     history: &History,
 ) -> El {
+    if selected == "GPU" {
+        return gpu_view(p, &capture.overview, history, height);
+    }
     let detailed = width >= 1040.0 && height >= 510.0;
     let [cpu_name, memory_name, storage_name] = METRICS;
     let card = |name, width, growth, usage| {
@@ -348,7 +427,7 @@ pub(super) fn summary(
                 capture.total as f64 / (1 << 30) as f64
             ),
         ));
-        let strip = strip.child(cpu).child(gpu).child(memory);
+        let strip = strip.child(cpu).child(memory).child(gpu);
         return if stacked {
             col()
                 .w_full()
@@ -382,9 +461,9 @@ pub(super) fn summary(
     );
     strip
         .child(cpu)
-        .child(gpu)
         .child(memory_panel.child(stat(p, "Available", memory(info.available))))
         .child(storage)
+        .child(gpu)
         .child(system)
 }
 
@@ -400,7 +479,7 @@ mod tests {
     }
 
     #[test]
-    fn trace_uses_elapsed_time_and_breaks_at_missing_and_paused_samples() {
+    fn dots_use_elapsed_time_and_skip_missing_samples() {
         let mut history = History::default();
         let draw = |h: &History| trace(h, Color::WHITE, 100., |pt| pt.cpu_percent.map(f64::from));
         assert!(draw(&history).ops.is_empty());
@@ -424,19 +503,20 @@ mod tests {
             });
         }
         let shape = draw(&history);
-        let segments = shape.ops.iter().map(|op| {
-            let rune::shape::Op::Segment { a, b, .. } = op else {
+        let dots = shape.ops.iter().map(|op| {
+            let rune::shape::Op::Segment {
+                a,
+                b,
+                cap: rune::LineCap::Round,
+                ..
+            } = op
+            else {
                 panic!()
             };
-            (a[0], b[0], b[1])
+            assert_eq!(a, b);
+            *a
         });
-        assert!(segments.eq([
-            (0., 0., 17.),
-            (0., 3., 2.),
-            (18., 18., 9.5),
-            (115., 115., 13.25),
-            (115., 120., 17.)
-        ]));
+        assert!(dots.eq([[2., 17.], [5., 2.], [20., 9.5], [117., 13.25], [122., 17.]]));
     }
 
     #[test]
@@ -563,14 +643,14 @@ mod tests {
     }
 
     #[test]
-    fn gpu_card_follows_cpu_without_overlap() {
+    fn gpu_follows_the_last_process_card_without_overlap() {
         for (width, height, font) in [
             (1160., 740., 15),
             (1040., 510., 15),
             (720., 360., 15),
             (720., 520., 20),
         ] {
-            for metric in METRICS {
+            for metric in ["CPU", "Memory", "Storage"] {
                 let elements =
                     preview(metric, Default::default(), (width, height), font).elements();
                 let rect = |key| {
@@ -580,14 +660,15 @@ mod tests {
                         .unwrap()
                         .rect
                 };
-                let cpu = rect("summary-CPU");
+                let last = if width >= 1040. {
+                    rect("summary-Storage")
+                } else {
+                    rect("summary-Memory")
+                };
                 let gpu = rect("summary-GPU");
-                assert_eq!(cpu[1], gpu[1]);
-                assert!(cpu[0] + cpu[2] <= gpu[0]);
-                let last = rect("summary-Memory");
-                assert!(
-                    last[0] + last[2] <= width * f32::from(DEFAULT_SIZE) / f32::from(font) + 1.0
-                );
+                assert_eq!(last[1], gpu[1]);
+                assert!(last[0] + last[2] <= gpu[0]);
+                assert!(gpu[0] + gpu[2] <= width * f32::from(DEFAULT_SIZE) / f32::from(font) + 1.0);
             }
         }
     }

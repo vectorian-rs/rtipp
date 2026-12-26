@@ -4,7 +4,7 @@ use rune::text_input;
 fn metric_selector(p: &Palette, s: &State, available: f32) -> El {
     let tab_base = || row().center().h(26.0).px(8.0).radius(6.0);
     let mut views = row().center_y().grow(1.0);
-    if available >= 725.0 {
+    if available >= 760.0 {
         for name in METRICS {
             let active = s.metric == name;
             let tab = tab_base()
@@ -69,12 +69,27 @@ pub(super) fn titlebar(p: &Palette, s: &State, inset: f32, width: f32) -> El {
         .gap(7.0)
         .fill(Color::srgb(p.surface))
         .border_sides([0.0, 0.0, 1.0, 0.0], Color::srgb(p.border));
-    if available >= 540.0 {
-        bar = bar.child(
-            text("rtipp")
-                .font(TextStyle::new(16.0, 650.0))
-                .color(Color::srgb(p.text)),
-        );
+    if available >= 575.0 {
+        bar = bar
+            .child(
+                row()
+                    .key("project-link")
+                    .href("https://github.com/vectorian-rs/rtipp")
+                    .label("rtipp on GitHub")
+                    .help("Open rtipp on GitHub ↗")
+                    .focusable(true)
+                    .center()
+                    .h(34.)
+                    .px(5.)
+                    .radius(6.)
+                    .hover(Color::srgb(p.hover))
+                    .child(
+                        text("rtipp")
+                            .font(TextStyle::new(21., 700.))
+                            .color(Color::srgb(p.text)),
+                    ),
+            )
+            .child(row().w(1.).h(21.).fill(Color::srgb(p.border)));
     }
     bar.child(metric_selector(p, s, available))
         .child(row().w(7.0).h(7.0).radius(3.5).fill(Color::srgb(color)))
@@ -90,7 +105,7 @@ pub(super) fn titlebar(p: &Palette, s: &State, inset: f32, width: f32) -> El {
                 .child(small(format!("{}s ↻", s.interval_secs), p.accent))
                 .on_press(State::cycle_interval),
         )
-        .child(theme::switcher(p, s.theme, available < 930.0))
+        .child(theme::switcher(p, s.theme, available < 965.0))
         .child(
             button(p, p.elevated)
                 .key("pause")
@@ -215,10 +230,13 @@ pub(super) fn toolbar(p: &Palette, state: &State, width: f32) -> El {
     if let Some(capture) = &state.capture
         && (state.metric != "CPU" || width >= 680.0)
     {
-        tools = tools.child(label(
-            format!("{} processes", capture.rows.len()),
-            p.secondary,
-        ));
+        let count = capture.rows.len();
+        let context = match state.metric {
+            "GPU" if width < 800. => "CPU and RAM only".into(),
+            "GPU" => format!("{count} processes · CPU and RAM only"),
+            _ => format!("{count} processes"),
+        };
+        tools = tools.child(label(context, p.secondary));
         if width >= 930.0 && (state.metric != "CPU" || width >= 1010.0) {
             let time = capture
                 .at
