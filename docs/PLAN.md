@@ -1,8 +1,36 @@
-# rtipp — MVP plan
+# rtipp — 0.1.0 release plan
 
 ## Assignments
 
-**Live prototype on main — ready for user review.** Worker 2's process readings (0232a54) and Worker 1's Midnight UI (dcd080a) are merged. No open worker tasks. PM owns the demo and follow-up. Performance targets are not prototype blockers.
+**Current work — [draft PR #9](https://github.com/vectorian-rs/rtipp/pull/9).** Main has the live prototype. The published draft at 3d5f846 includes all four views and passed `mise run check` (36 tests). Both follow-ups start from this commit; their PR bodies contain the implementation prompts.
+
+| Owner | Status | Next step |
+| --- | --- | --- |
+| Worker 1 | CPU, Memory and Storage integrated (2309d61) | [#11 CPU tree](https://github.com/vectorian-rs/rtipp/pull/11) · `feat/cpu-process-tree` |
+| Worker 2 | System-wide Network integrated (0fe5680) | [#10 System GPU](https://github.com/vectorian-rs/rtipp/pull/10) · `feat/system-gpu` |
+| PM | Both implementation prompts published | Verify #9 on hardware, review both drafts separately, then coordinate history and release checks. |
+
+## 0.1.0 scope and order
+
+**Release goal:** identify a busy process, see whether a spike persisted, and follow it without confusing system readings with process activity. This checklist governs release scope; the prototype milestones below are verification notes, not additional feature commitments.
+
+1. [ ] **Finish the four views.** CPU time and threads, RSS and RAM share, attributed disk rates and totals, and system-only Network as defined in the [spec](SPEC.md). Verify selection, pins, sort, search and pause across switches. Check disk activity against controlled I/O, not file size or free space. Confirm inaccessible counters differ from zero.
+2. [ ] **Add system GPU monitoring and a process tree in parallel.** Validate GPU utilization at idle and under load, check model, core count and shared memory where available, and measure sampling cost. Test tree expansion, sibling sorting, search, pins, missing parents, cycles, exit and PID reuse across refreshes.
+3. [ ] **Add two-minute trends.** CPU, GPU utilization, used RAM and aggregate receive/send. Use existing captures. Test irregular cadence, expiry, missing samples and pause/resume with invented timestamps. Keep the table usable at narrow widths. No new polling.
+4. [ ] **Freeze features and verify the candidate.** Run the native walkthrough below and the Phase 1 lifecycle cases. Compare readings over matching intervals. Block release on incorrect attribution, stale updates, selection jumps, inaccessible controls, continuous idle redraw, data leaks or a worker surviving quit.
+5. [ ] **Measure and release.** Run [checks](#checks) and Phase 2 on the exact candidate. Record per-view idle CPU/RSS and paused CPU, size, startup and scrolling against the [targets](#measurement-protocol). Investigate regressions and document any accepted misses. Confirm Cargo and bundle versions, tested OS versions, notices and known limits. After user review, tag the approved main commit `v0.1.0` with build/run instructions. This is a source release, not a signed distribution.
+
+### After 0.1.0, in priority order
+
+| Priority | Candidate | Decision before shipping |
+| --- | --- | --- |
+| 1 | Memory pressure, swap and process footprint | Validate against comparable macOS readings; keep footprint distinct from RSS. |
+| 2 | Interface rates, cumulative traffic and interface search | Reuse existing counters and handle interface changes without spikes. |
+| 3 | Process family totals and filters | Start with status and usage filters; validate parent identity and explain overlapping RSS before family totals. |
+
+Lower priority: virtual memory, performance/efficiency core grouping, multi-term search, port ownership lookup and interactive chart inspection. Intentional product differences are not backlog items.
+
+### Native walkthrough
 
 Run `mise run app` to [check](#checks) and launch `target/rtipp.app`. Use the bundle rather than the bare binary for the Dock and ⌘Tab icon. Check the table stays at the top through the first CPU sort. Toggle Parent PID and Full path, sort by each, and check horizontal scrolling at narrow widths. Select a process, pin it, filter it out and back, and follow it across three updates. Check Unpin and the Activity Monitor shortcut. Pause, search and sort, then resume and quit. Report functional issues first; do not share live process data.
 
@@ -17,7 +45,7 @@ Run `mise run app` to [check](#checks) and launch `target/rtipp.app`. Use the bu
 
 - [x] Add `text-edit` and `virtual-list` as needed. Build the summary and controls, then the table.
 - [x] In `src/main.rs` and `src/view.rs`, render the specified window with 2,000 deterministic invented rows. Include long and non-ASCII names, ties, zeros, unknown values and a multi-core process. Use Rune’s `virtual_rows`. Wire search, sort, selection, pause and 3-second simulated changes. Do not design a provider interface around fake rows.
-- [ ] Exercise the fixture with Rune’s development-only `--tree`, `--snap` and `--script` support. Verify focus, search, sort and scrolling across a refresh. Check VoiceOver, keyboard navigation, font coverage and Metal presentation on the real Mac. Do not ship the fixture or headless tools.
+- [ ] Exercise the fixture with Rune’s development-only `--tree`, `--snap` and `--script` support. Verify focus, search, sort and scrolling across a refresh. Check keyboard navigation, font coverage and Metal presentation on the real Mac. Do not ship the fixture or headless tools.
 - [ ] Measure the stripped native window using the protocol below. Compare Rune defaults with the lean build on the same fixture and release profile. The defaults build is a temporary comparison only. Inspect resolved features rather than guessing what ships.
 
 **Prototype decision:** integrate as soon as the table and sampler work. The full fixture and native checks remain MVP follow-up. No second renderer or Rune fork.
@@ -34,7 +62,7 @@ Run `mise run app` to [check](#checks) and launch `target/rtipp.app`. Use the bu
 
 ## Phase 2 — verify the release candidate
 
-- [ ] Run the checks below. Exercise the full [spec](SPEC.md) with the native release build, including narrow windows, keyboard-only use and VoiceOver. Confirm no privileged prompts, outbound traffic, live data in logs or worker surviving close.
+- [ ] Run the checks below. Exercise the full [spec](SPEC.md) with the native release build, including narrow windows and keyboard-only use. Confirm no privileged prompts, outbound traffic, live data in logs or worker surviving close.
 - [ ] Repeat measurements with live data. Compare NeoHtop on the same Mac, workload and interval if a comparable release build is available. Report differences in enabled functionality. Confirm the deployment floor on the oldest supported macOS available; list any unverified versions.
 - [ ] Record results and unresolved limits below. Review license notices for reused code and shipped dependencies. Keep existing installations and preferences untouched. Distribution, signing and replacing another application require a separate decision.
 
@@ -85,7 +113,7 @@ Use the M1 Max on macOS 15.7.7 as the first baseline. Record the chip, OS, displ
 
 Reusing the candidate map kept 10.7 KiB more between passes. Warm allocation calls fell 56.8%, including one avoided status string per row. These counts exclude OS collection and rendering; they do not measure app RSS, CPU or energy. `mise run check` passed on the integrated branch (26 tests).
 
-**Overview and selected-process details · local M1 Max, macOS 15.7.7.** `mise run check` passed (14 tests). Checked invented long-path previews at 1160×740 (15 pt) and 720×360 (20 pt). Still check native interaction and VoiceOver.
+**Overview and selected-process details · local M1 Max, macOS 15.7.7.** `mise run check` passed (14 tests). Checked invented long-path previews at 1160×740 (15 pt) and 720×360 (20 pt). Still check native interaction.
 
 - Paired sampler mean: 3.10 → 1.11 ms with batched BSD fallback and network counters. No missing or mismatched stable processes in the comparison; interface totals fell between adjacent sysinfo reads.
 - Sequential `scripts/bench.ts` repeat, 30 s warm-up + 60 s idle, 3 s refresh: overview baseline 0.483% of one core / 83.5 MB RSS; release with details (SHA-256 prefix `f8937a6c`, 18,080,528 bytes) 0.417% / 78.7 MB. Size and RSS still miss. Earlier runs varied widely (0.800% baseline, 4.016% sampler-only variant); repeat before treating the idle target as reliable.
