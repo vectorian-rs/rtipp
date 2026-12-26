@@ -181,35 +181,40 @@ fn system_panel(p: &Palette, info: &crate::sample::Overview, width: f32, detaile
     panel.child(stat(p, "Uptime", uptime)).child(load)
 }
 
-fn gpu_panel(p: &Palette, info: &crate::sample::Overview, detailed: bool) -> El {
+fn gpu_panel(p: &Palette, info: &crate::sample::Overview, detailed: bool, width: f32) -> El {
     let gpu = &info.gpu;
-    let card = panel(
-        p,
-        "GPU",
-        if detailed { 160.0 } else { 116.0 },
-        1.0,
-        Some(gpu.usage),
-    )
-    .key("summary-GPU")
-    .child(row().w_full().h(19.0).center_y().child(meter(p, gpu.usage)));
+    let wide = width >= 1080.0;
+    let min_width = if !detailed {
+        116.0
+    } else if wide {
+        204.0
+    } else {
+        160.0
+    };
+    let card = panel(p, "GPU", min_width, 1.0, Some(gpu.usage))
+        .key("summary-GPU")
+        .child(row().w_full().h(19.0).center_y().child(meter(p, gpu.usage)));
     if !detailed {
         return card;
     }
-    card.child(
-        small(gpu.model.as_deref().unwrap_or("—"), p.text)
-            .w_full()
-            .truncate(),
-    )
-    .child(stat(
-        p,
-        "Cores",
-        gpu.cores.map_or_else(|| "—".into(), |n| n.to_string()),
-    ))
-    .child(stat(
-        p,
-        "Shared RAM",
-        gpu.shared.map_or_else(|| "—".into(), memory),
-    ))
+    let shared = gpu.shared.map_or_else(|| "—".into(), memory);
+    let card = card
+        .child(
+            small(gpu.model.as_deref().unwrap_or("—"), p.text)
+                .w_full()
+                .truncate(),
+        )
+        .child(stat(
+            p,
+            "Cores",
+            gpu.cores.map_or_else(|| "—".into(), |n| n.to_string()),
+        ));
+    if wide {
+        card.child(stat(p, "Shared RAM", shared))
+    } else {
+        card.child(small("Shared RAM", p.muted))
+            .child(small(shared, p.text))
+    }
 }
 
 pub(super) fn summary(
@@ -235,7 +240,7 @@ pub(super) fn summary(
     let cpu = card(cpu_name, 240.0, 4.0, Some(capture.cpu));
     let mut memory_panel = card(memory_name, 160.0, 1.0, Some(ram));
     let strip = row().w_full().px(16.0).pt(10.0).gap(8.0);
-    let gpu = gpu_panel(p, info, detailed);
+    let gpu = gpu_panel(p, info, detailed, width);
     if !detailed {
         let cpu = cpu.min_w(116.0).child(
             row()
@@ -340,6 +345,25 @@ mod tests {
                 .find(|e| e.text.as_deref() == Some(value))
                 .unwrap();
             assert!(el.rect[0] + el.rect[2] <= 540.0);
+        }
+    }
+
+    #[test]
+    fn shared_ram_keeps_space_between_label_and_value() {
+        for width in [1040., 1080., 1160.] {
+            let mut info = crate::sample::Overview::default();
+            info.gpu.shared = Some(128 << 30);
+            let elements = preview("CPU", info, (width, 510.), DEFAULT_SIZE).elements();
+            let rect = |name| {
+                elements
+                    .iter()
+                    .find(|e| e.text.as_deref() == Some(name))
+                    .unwrap()
+                    .rect
+            };
+            let [x, y, w, h] = rect("Shared RAM");
+            let [a, b, _, _] = rect("128.00 GiB");
+            assert!(x + w + 12. <= a || y + h + 3. <= b, "width {width}");
         }
     }
 
