@@ -1,6 +1,8 @@
+mod history;
 mod sample;
 mod view;
 
+use history::History;
 use rune::{AppSpec, TextEdit};
 use sample::{Capture, Identity, Paths, Row, Sampler};
 use std::sync::{Arc, Mutex, mpsc};
@@ -24,11 +26,37 @@ enum Command {
 struct Latest {
     monitor_error: Option<bool>,
     reading: Option<Reading>,
+    // Preserve spikes even when the UI skips intermediate process tables.
+    pending: History,
+    previous_generation: Option<u64>,
     paths: Option<(u64, Paths)>,
     paths_from_capture: bool,
 }
 
+impl Latest {
+    fn publish(&mut self, reading: Reading, sampled: Option<Instant>) {
+        let (generation, result) = &reading;
+        if self
+            .reading
+            .as_ref()
+            .is_some_and(|(id, _)| id != generation)
+        {
+            self.pending.points.clear();
+        }
+        if let (Ok(capture), Some(sampled)) = (result, sampled) {
+            let gap = self.previous_generation != Some(*generation);
+            self.pending
+                .push(history::Point::new(sampled, capture, gap));
+            self.previous_generation = Some(*generation);
+        } else {
+            self.previous_generation = None;
+        }
+        self.reading = Some(reading);
+    }
+}
+
 struct State {
+    history: History,
     capture: Option<Capture>,
     error: Option<String>,
     paused: bool,
@@ -56,6 +84,7 @@ struct State {
 impl State {
     fn new() -> Self {
         Self {
+            history: History::default(),
             capture: None,
             error: None,
             paused: false,
@@ -95,6 +124,9 @@ impl State {
     fn toggle(&mut self) {
         self.paused = !self.paused;
         self.generation += 1;
+        if !self.paused {
+            self.history.expire(Instant::now());
+        }
         if let Some(tx) = &self.control {
             let _ = tx.send(Command::Run((!self.paused).then_some(self.generation)));
         }
@@ -134,18 +166,26 @@ impl State {
     }
 
     fn poll(&mut self) -> bool {
-        let Latest {
-            reading,
-            paths,
-            paths_from_capture,
-            monitor_error,
-        } = std::mem::take(&mut *self.latest.lock().unwrap());
-        if let Some(error) = monitor_error {
-            self.monitor_error = error;
-        }
+        let mut slot = self.latest.lock().unwrap();
+        let reading = slot.reading.take();
         let current = reading
             .as_ref()
             .is_some_and(|(generation, _)| !self.paused && self.generation == *generation);
+        if current {
+            for point in slot.pending.points.drain(..) {
+                self.history.push(point);
+            }
+            self.history.expire(Instant::now());
+        } else {
+            slot.pending.points.clear();
+        }
+        let paths = slot.paths.take();
+        let paths_from_capture = std::mem::take(&mut slot.paths_from_capture);
+        let monitor_error = slot.monitor_error.take();
+        drop(slot);
+        if let Some(error) = monitor_error {
+            self.monitor_error = error;
+        }
         let updated = if let Some((version, paths)) = paths
             && version == self.inspection
             && (!paths_from_capture || current)
@@ -262,8 +302,8 @@ fn setup(s: &mut State, wake: rune::Waker) {
             };
             let mut slot = latest.lock().unwrap();
             slot.paths_from_capture = reading.is_some();
-            if reading.is_some() {
-                slot.reading = reading;
+            if let Some(reading) = reading {
+                slot.publish(reading, sampler.last);
             }
             slot.paths = paths.map(|paths| (inspection, paths));
             drop(slot);
