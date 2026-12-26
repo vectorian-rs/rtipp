@@ -65,17 +65,16 @@ fn cpu_color(p: &Palette, cpu: Option<f32>) -> u32 {
     match cpu {
         None | Some(0.0) => p.muted,
         Some(..25.0) => p.text,
-        Some(..50.0) => p.accent,
-        Some(..100.0) => p.high,
+        Some(..50.0) => p.ok,
+        Some(..100.0) => p.warning,
         _ => p.critical,
     }
 }
 
 fn status_color(p: &Palette, status: &str) -> u32 {
     match status {
-        "Running" | "Runnable" => p.running,
-        "Starting" => p.accent,
-        "Stopped" => p.high,
+        "Running" | "Runnable" | "Starting" => p.ok,
+        "Stopped" => p.warning,
         "Zombie" => p.critical,
         _ => p.muted,
     }
@@ -106,13 +105,13 @@ fn headers(p: &Palette, s: &State) -> El {
         let (arrow, direction, color) = if s.column != column {
             ("", "", p.secondary)
         } else if s.descending {
-            (" ↓", ", descending", p.accent)
+            (" ↓", ", descending", p.selection_edge)
         } else {
-            (" ↑", ", ascending", p.accent)
+            (" ↑", ", ascending", p.selection_edge)
         };
         let mut header = cell(column, width, growth);
         if s.column == column {
-            header = header.border_sides([0.0, 0.0, 2.0, 0.0], Color::srgb(p.accent));
+            header = header.border_sides([0.0, 0.0, 2.0, 0.0], Color::srgb(p.selection_edge));
         }
         bar = bar.child(
             header
@@ -225,7 +224,7 @@ fn process(p: &Palette, s: &State, i: usize) -> El {
             tx.scroll_into_view(format!("pid-{}", id.0));
         });
     item = if selected {
-        item.border_sides([0.0, 0.0, 0.0, 3.0], Color::srgb(p.accent))
+        item.border_sides([0.0, 0.0, 0.0, 3.0], Color::srgb(p.selection_edge))
     } else {
         item.hover(Color::srgb(p.hover))
     };
@@ -238,8 +237,9 @@ fn process(p: &Palette, s: &State, i: usize) -> El {
             &value
         });
         let mut slot = cell(column, width, growth).h(HEIGHT - 2.0);
+        let node = s.tree.visible.get(i);
         if column == Name
-            && let Some(node) = s.tree.visible.get(i)
+            && let Some(node) = node
         {
             description.push_str(&format!(", level {}", node.depth + 1));
             let mut arrow = row().w(24.0).h(28.0).center();
@@ -251,7 +251,8 @@ fn process(p: &Palette, s: &State, i: usize) -> El {
                     .role("button")
                     .label(format!("{action} {}", r.name))
                     .hover(Color::srgb(p.hover))
-                    .child(label(if open { "▾" } else { "▸" }, p.accent))
+                    .radius(5.0)
+                    .child(label(if open { "⌄" } else { "›" }, p.secondary))
                     .on_press(move |s: &mut State, tx: &mut Tx| {
                         if let Some(index) = s.index_of(id)
                             && s.tree
@@ -269,10 +270,17 @@ fn process(p: &Palette, s: &State, i: usize) -> El {
         }
         let mut content = match column {
             Path => small(value, p.secondary),
-            Name if pinned => label(format!("★ {value}"), p.accent),
-            Name => text(value)
-                .font(TextStyle::new(15.0, 450.0))
-                .color(Color::srgb(p.text)),
+            Name => {
+                let branch = node.is_some_and(|n| n.expanded.is_some());
+                let name = if pinned {
+                    format!("★ {value}")
+                } else {
+                    value
+                };
+                text(name)
+                    .font(TextStyle::new(15.0, if branch { 600.0 } else { 450.0 }))
+                    .color(Color::srgb(if pinned { p.accent } else { p.text }))
+            }
             Status => {
                 slot = slot.gap(4.0).child(label("•", status_color(p, r.status)));
                 label(value, p.secondary)
@@ -343,7 +351,7 @@ fn action(p: &Palette, key: &'static str, title: &'static str) -> El {
         .center()
         .px(9.0)
         .radius(6.0)
-        .fill(Color::srgb(p.selected))
+        .fill(Color::srgb(p.elevated))
         .hover(Color::srgb(p.hover))
         .child(small(title, p.accent))
 }
@@ -485,7 +493,7 @@ mod tests {
         assert_eq!(percent(Some(325.2)), "325.2%");
         assert_eq!(
             [0., 0.1, 25., 50., 100.].map(|v| cpu_color(p, Some(v))),
-            [p.muted, p.text, p.accent, p.high, p.critical]
+            [p.muted, p.text, p.ok, p.warning, p.critical]
         );
     }
 }

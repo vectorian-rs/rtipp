@@ -342,7 +342,7 @@ fn titlebar(p: &Palette, s: &State, inset: f32, width: f32) -> El {
     } else if s.capture.is_none() {
         ("Loading…", p.muted)
     } else {
-        ("Live", p.running)
+        ("Live", p.ok)
     };
     let action = if s.paused { "Resume" } else { "Pause" };
     let available = width - inset;
@@ -454,7 +454,10 @@ fn toggle(p: &Palette, title: &'static str, label: &str, enabled: bool) -> El {
         .gap(5.0)
         .fill(Color::srgb(if enabled { p.selected } else { p.elevated }))
         .hover(Color::srgb(p.hover))
-        .child(small(if enabled { "✓" } else { "+" }, p.accent))
+        .child(small(
+            if enabled { "✓" } else { "+" },
+            if enabled { p.selection_edge } else { p.accent },
+        ))
         .child(small(title, p.secondary))
 }
 

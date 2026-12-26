@@ -1,15 +1,14 @@
 use super::*;
 
-fn system_color(p: &Palette, value: f32, low: u32) -> u32 {
+fn system_color(p: &Palette, value: f32) -> u32 {
     match value {
-        ..50.0 => low,
-        ..75.0 => p.warning,
-        ..90.0 => p.high,
+        ..50.0 => p.ok,
+        ..90.0 => p.warning,
         _ => p.critical,
     }
 }
 
-fn meter(p: &Palette, value: Option<f32>, low: u32) -> El {
+fn meter(p: &Palette, value: Option<f32>) -> El {
     let track = row()
         .grow(1.0)
         .min_w(0.0)
@@ -22,29 +21,23 @@ fn meter(p: &Palette, value: Option<f32>, low: u32) -> El {
                 .w_frac((v / 100.0).clamp(0.0, 1.0))
                 .h_full()
                 .radius(2.5)
-                .fill(Color::srgb(system_color(p, v, low))),
+                .fill(Color::srgb(system_color(p, v))),
         ),
         None => track,
     }
 }
 
-fn panel(
-    p: &Palette,
-    name: &str,
-    width: f32,
-    growth: f32,
-    usage: Option<(Option<f32>, u32)>,
-) -> El {
+fn panel(p: &Palette, name: &str, width: f32, growth: f32, usage: Option<Option<f32>>) -> El {
     let mut heading = row()
         .w_full()
         .h(24.0)
         .center_y()
         .justify_between()
         .child(label(name, p.text));
-    if let Some((value, color)) = usage {
+    if let Some(value) = usage {
         heading = heading.child(small(
             percent(value),
-            value.map_or(p.muted, |v| system_color(p, v, color)),
+            value.map_or(p.muted, |v| system_color(p, v)),
         ));
     }
     col()
@@ -95,7 +88,7 @@ fn core_meter(p: &Palette, index: usize, usage: Option<f32>, columns: usize) -> 
         .center_y()
         .label(format!("Core {index}: {}", percent(usage)))
         .child(small(name, p.muted).w(width))
-        .child(meter(p, usage, p.accent));
+        .child(meter(p, usage));
     if columns <= 3 {
         let value = usage.map_or_else(|| "—".into(), |value| format!("{value:.0}%"));
         core = core.child(row().w(36.0).justify_end().child(small(value, p.secondary)));
@@ -119,14 +112,8 @@ fn core_grid(p: &Palette, cores: &[Option<f32>]) -> El {
     grid
 }
 
-fn capacity(p: &Palette, card: El, usage: Option<f32>, color: u32, values: Option<[u64; 3]>) -> El {
-    let mut card = card.child(
-        row()
-            .w_full()
-            .h(19.0)
-            .center_y()
-            .child(meter(p, usage, color)),
-    );
+fn capacity(p: &Palette, card: El, usage: Option<f32>, values: Option<[u64; 3]>) -> El {
+    let mut card = card.child(row().w_full().h(19.0).center_y().child(meter(p, usage)));
     for (i, name) in ["Total", "Used", "Free"].into_iter().enumerate() {
         card = card.child(stat(
             p,
@@ -201,16 +188,10 @@ fn gpu_panel(p: &Palette, info: &crate::sample::Overview, detailed: bool) -> El 
         "GPU",
         if detailed { 160.0 } else { 116.0 },
         1.0,
-        Some((gpu.usage, p.accent)),
+        Some(gpu.usage),
     )
     .key("summary-GPU")
-    .child(
-        row()
-            .w_full()
-            .h(19.0)
-            .center_y()
-            .child(meter(p, gpu.usage, p.accent)),
-    );
+    .child(row().w_full().h(19.0).center_y().child(meter(p, gpu.usage)));
     if !detailed {
         return card;
     }
@@ -244,27 +225,25 @@ pub(super) fn summary(
         let active = selected == name;
         let mut el = panel(p, name, width, growth, usage);
         if active {
-            el = el.border(2.0, Color::srgb(p.accent));
+            el = el.border(2.0, Color::srgb(p.selection_edge));
         }
         metric_button(el, name, active, "summary")
     };
     let info = &capture.overview;
     let ram = (capture.total > 0).then(|| capture.used as f32 * 100.0 / capture.total as f32);
     let system = system_panel(p, info, width, detailed);
-    let cpu = card(cpu_name, 240.0, 4.0, Some((capture.cpu, p.accent)));
-    let mut memory_panel = card(memory_name, 160.0, 1.0, Some((ram, p.ram)));
+    let cpu = card(cpu_name, 240.0, 4.0, Some(capture.cpu));
+    let mut memory_panel = card(memory_name, 160.0, 1.0, Some(ram));
     let strip = row().w_full().px(16.0).pt(10.0).gap(8.0);
     let gpu = gpu_panel(p, info, detailed);
     if !detailed {
-        let cpu = cpu
-            .min_w(116.0)
-            .child(
-                row()
-                    .w_full()
-                    .h(19.0)
-                    .center_y()
-                    .child(meter(p, capture.cpu, p.accent)),
-            );
+        let cpu = cpu.min_w(116.0).child(
+            row()
+                .w_full()
+                .h(19.0)
+                .center_y()
+                .child(meter(p, capture.cpu)),
+        );
         let memory = memory_panel.min_w(210.0).child(stat(
             p,
             "Used",
@@ -289,19 +268,17 @@ pub(super) fn summary(
     let storage_pct = info
         .storage
         .map(|(total, free)| (total - free) as f32 * 100.0 / total as f32);
-    let mut storage = card(storage_name, 160.0, 1.0, Some((storage_pct, p.accent)));
+    let mut storage = card(storage_name, 160.0, 1.0, Some(storage_pct));
     memory_panel = capacity(
         p,
         memory_panel,
         ram,
-        p.ram,
         Some([capture.total, capture.used, info.free]),
     );
     storage = capacity(
         p,
         storage,
         storage_pct,
-        p.accent,
         info.storage.map(|(t, f)| [t, t - f, f]),
     );
     strip
@@ -466,8 +443,8 @@ mod tests {
     fn system_usage_thresholds() {
         let p = &MIDNIGHT;
         assert_eq!(
-            [0., 50., 75., 90.].map(|v| system_color(p, v, p.accent)),
-            [p.accent, p.warning, p.high, p.critical]
+            [0., 50., 75., 90.].map(|v| system_color(p, v)),
+            [p.ok, p.warning, p.warning, p.critical]
         );
     }
 }

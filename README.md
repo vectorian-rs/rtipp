@@ -23,6 +23,8 @@ Click **3s ↻** in the title bar to cycle through **3, 5, and 10 seconds**. You
 
 Choose **Midnight** (default), **Wheat**, **Graphite** or **Paper** beside Pause. **System** follows macOS, switching between Midnight and Wheat. Press **⌘T** to cycle, or click the **Theme** button in narrow windows. The choice lasts until you quit.
 
+Selection uses a theme-specific highlight (pastel yellow in Paper). Overview meters use the same three bands across themes: normal below 50%, warning from 50% and critical from 90%. These colors indicate utilization, not hardware faults or memory pressure.
+
 ## Read the numbers
 
 - **CPU:** In a process row, 100% means one logical core. A process using two cores fully can show 200%. The summary measures the whole Mac, where 100% means all cores are busy.
