@@ -48,6 +48,7 @@ struct State {
     query: TextEdit,
     column: Column,
     descending: bool,
+    tree: view::Tree,
     order: Vec<usize>,
     selected: Option<(u32, Option<u64>)>,
 }
@@ -74,6 +75,7 @@ impl State {
             query: TextEdit::new(""),
             column: Column::Cpu,
             descending: true,
+            tree: Default::default(),
             order: Vec::new(),
             selected: None,
         }
@@ -176,6 +178,7 @@ impl State {
                         .iter()
                         .any(|r| r.pid == pid && r.start == Some(start))
                 });
+                self.tree.refresh(&capture.rows);
                 self.capture = Some(capture);
                 self.reorder();
             }
