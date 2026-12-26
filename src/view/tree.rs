@@ -21,6 +21,25 @@ fn id(r: &Row) -> Id {
     (r.pid, r.start)
 }
 
+fn detach_cycles(parents: &mut [Option<usize>]) {
+    let mut seen = vec![None; parents.len()];
+    for start in 0..parents.len() {
+        let mut next = Some(start);
+        while let Some(i) = next
+            && seen[i].is_none()
+        {
+            seen[i] = Some(start);
+            next = parents[i];
+        }
+        // Only a repeat in this walk closes a cycle; earlier walks are already safe.
+        if next.is_some_and(|i| seen[i] == Some(start)) {
+            while let Some(i) = next {
+                next = parents[i].take();
+            }
+        }
+    }
+}
+
 impl Tree {
     pub(crate) fn refresh(&mut self, rows: &[Row]) {
         if !self.collapsed.is_empty() {
@@ -45,23 +64,7 @@ impl Tree {
             .iter()
             .map(|r| by_pid.get(&r.parent).copied())
             .collect();
-        // A repeat in this walk (not an earlier walk) starts a cycle. Detach every member.
-        let mut seen = vec![None; rows.len()];
-        for start in 0..rows.len() {
-            let mut next = Some(start);
-            while let Some(i) = next {
-                if let Some(walk) = seen[i] {
-                    if walk == start {
-                        while let Some(j) = next {
-                            next = parents[j].take();
-                        }
-                    }
-                    break;
-                }
-                seen[i] = Some(start);
-                next = parents[i];
-            }
-        }
+        detach_cycles(&mut parents);
 
         let mut children = vec![Vec::new(); rows.len()];
         let mut stack = Vec::new();
@@ -128,4 +131,12 @@ impl State {
         }
         self.reorder();
     }
+}
+
+#[test]
+fn only_cycle_members_lose_their_parents() {
+    // 0 enters the 1 ↔ 2 cycle; 3 joins the already visited path through 0.
+    let mut parents = [Some(1), Some(2), Some(1), Some(0)];
+    detach_cycles(&mut parents);
+    assert_eq!(parents, [Some(1), None, None, Some(0)]);
 }
