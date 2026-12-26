@@ -56,10 +56,9 @@ fn compare<T: PartialOrd>(a: Option<T>, b: Option<T>, desc: bool) -> Ordering {
 impl State {
     fn columns(&self) -> impl Iterator<Item = (Column, &'static str, f32, f32)> {
         let metrics: &[Column] = match self.metric {
-            "CPU" => &[Cpu, CpuTime, Threads, Memory, Runtime],
             "Memory" => &[Memory, MemoryPercent, Cpu, Runtime],
             "Storage" => &[ReadRate, WriteRate, BytesRead, BytesWritten],
-            _ => &[Cpu, Memory, Runtime],
+            _ => &[Cpu, CpuTime, Threads, Memory, Runtime],
         };
         let columns = [Name, Pid, Parent, Status]
             .into_iter()
@@ -70,7 +69,6 @@ impl State {
             let (title, width, growth) = match column {
                 Parent if !self.show_parent => return None,
                 Path if !self.show_path => return None,
-                Name if self.metric == "Network" => ("Process · CPU & RAM", 168.0, 50.0),
                 Name if !self.tree.visible.is_empty() => ("Process", 184.0, 50.0),
                 Name => ("Process", 74.0, 50.0),
                 Pid => ("PID", 46.0, 10.0),
@@ -318,7 +316,7 @@ fn label(value: impl Into<String>, color: u32) -> El {
         .color(Color::srgb(color))
 }
 
-pub(super) const METRICS: [&str; 4] = ["CPU", "Memory", "Storage", "Network"];
+pub(super) const METRICS: [&str; 3] = ["CPU", "Memory", "Storage"];
 
 fn metric_button(el: El, name: &'static str, active: bool, source: &str) -> El {
     el.key(format!("{source}-{name}"))
@@ -344,7 +342,7 @@ fn titlebar(p: &Palette, s: &State, inset: f32, width: f32) -> El {
     } else if s.capture.is_none() {
         ("Loading…", p.muted)
     } else {
-        ("Live", p.running)
+        ("Live", p.ok)
     };
     let action = if s.paused { "Resume" } else { "Pause" };
     let available = width - inset;
@@ -456,7 +454,10 @@ fn toggle(p: &Palette, title: &'static str, label: &str, enabled: bool) -> El {
         .gap(5.0)
         .fill(Color::srgb(if enabled { p.selected } else { p.elevated }))
         .hover(Color::srgb(p.hover))
-        .child(small(if enabled { "✓" } else { "+" }, p.accent))
+        .child(small(
+            if enabled { "✓" } else { "+" },
+            if enabled { p.selection_edge } else { p.accent },
+        ))
         .child(small(title, p.secondary))
 }
 
@@ -512,19 +513,41 @@ fn toolbar(p: &Palette, state: &State, width: f32) -> El {
         .center_y()
         .child(search_field(p, state, width));
     if state.metric == "CPU" {
-        tools = tools.child(
-            toggle(p, "Tree", "process tree", state.tree.enabled).on_press(
-                |s: &mut State, tx: &mut Tx| {
-                    tx.instant();
-                    s.tree.enabled = !s.tree.enabled;
-                    s.reorder();
-                    if let Some((pid, _)) = s.selected {
-                        tx.scroll_into_view(format!("pid-{pid}"));
-                    }
-                    tx.focus(TABLE, true);
-                },
-            ),
-        );
+        let mut switch = row()
+            .h(30.0)
+            .center_y()
+            .radius(7.0)
+            .fill(Color::srgb(p.elevated));
+        for (name, tree) in [("List", false), ("Tree", true)] {
+            let active = state.tree.enabled == tree;
+            switch = switch.child(
+                row()
+                    .key(format!("mode-{name}"))
+                    .role("button")
+                    .label(format!("Process {name}"))
+                    .a11y_selected(active)
+                    .focusable(!active)
+                    .h_full()
+                    .w(48.0)
+                    .center()
+                    .radius(7.0)
+                    .fill(Color::srgb(if active { p.selected } else { p.elevated }))
+                    .child(small(name, if active { p.text } else { p.muted }))
+                    .on_press(move |s: &mut State, tx: &mut Tx| {
+                        if s.tree.enabled == tree {
+                            return;
+                        }
+                        tx.instant();
+                        s.tree.enabled = tree;
+                        s.reorder();
+                        if let Some((pid, _)) = s.selected {
+                            tx.scroll_into_view(format!("pid-{pid}"));
+                        }
+                        tx.focus(TABLE, true);
+                    }),
+            );
+        }
+        tools = tools.child(switch);
     }
     tools = tools
         .child(
@@ -577,8 +600,7 @@ pub fn window(state: &State, cx: &mut Cx<State>) -> El {
     if let Some(capture) = &state.capture
         && height >= min_height
     {
-        let detailed = width >= 1040.0 && height >= 510.0;
-        root = root.child(overview::summary(p, capture, detailed, state.metric));
+        root = root.child(overview::summary(p, capture, width, height, state.metric));
     }
     root = root
         .child(toolbar(p, state, width))
@@ -820,11 +842,13 @@ mod tests {
         assert!(
             !rt.elements()
                 .iter()
-                .any(|e| e.key.as_deref() == Some("show-Tree"))
+                .any(|e| e.key.as_deref() == Some("mode-Tree"))
         );
         assert_eq!(rt.state.order.len(), 4);
         click(&mut rt, "selector-CPU");
         assert_eq!(rt.state.order, [0]);
+        click(&mut rt, "mode-List");
+        assert_eq!(rt.state.order, [2, 3, 1, 0]);
     }
 
     #[test]
@@ -839,7 +863,7 @@ mod tests {
                 rt = rune::Runtime::new(state(), window, (720.0, 480.0), rune::Env::new(true, 1.0));
                 rt.frame(0.0);
             }
-            for name in ["Memory", "Storage", "Network", "CPU"] {
+            for name in ["Memory", "Storage", "CPU"] {
                 let key = if compact {
                     source.to_string()
                 } else {

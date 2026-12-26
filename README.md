@@ -8,7 +8,9 @@ Learning Rust GUI programming? [Follow a keystroke through Rune](#learn-rune-by-
 
 Open `rtipp.app`. If you're starting from source, follow the [build instructions](docs/BUILD.md).
 
-Choose **CPU**, **Memory**, **Storage** or **Network** next to the title, or click the matching summary card. Both highlight the same metric. In a narrow window, click the metric marked **↻** to cycle through them. This selection doesn't change the process table.
+Choose **CPU**, **Memory** or **Storage** next to the title or click the matching card to change the process table. In narrow windows, use **↻** to cycle views. On CPU, choose **List** (default) or **Tree** beside Search.
+
+**GPU** and **System & Network** are read-only summaries. Network rates and GPU utilization are system-wide, not per-process.
 
 1. **Find a busy process.** The table starts sorted by CPU. Click the **Memory** column heading to see the largest processes first, or click the same heading again to reverse the order.
 2. **Narrow the list.** Press **⌘F** and type part of a name or an exact process ID (PID). Search filters the table, but the summary still describes the whole Mac.
@@ -20,6 +22,8 @@ Use **↑/↓** in the table to change selection. **Esc** clears search and retu
 Click **3s ↻** in the title bar to cycle through **3, 5, and 10 seconds**. You can change the interval while paused without resuming. It resets to 3 seconds on launch.
 
 Choose **Midnight** (default), **Wheat**, **Graphite** or **Paper** beside Pause. **System** follows macOS, switching between Midnight and Wheat. Press **⌘T** to cycle, or click the **Theme** button in narrow windows. The choice lasts until you quit.
+
+Selection uses a theme-specific highlight (pastel yellow in Paper). Overview meters use the same three bands across themes: normal below 50%, warning from 50% and critical from 90%. These colors indicate utilization, not hardware faults or memory pressure.
 
 ## Read the numbers
 

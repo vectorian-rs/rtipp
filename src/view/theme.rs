@@ -88,7 +88,14 @@ pub(super) fn switcher(p: &Palette, current: Theme, compact: bool) -> El {
             .px(7.0)
             .center()
             .radius(5.0)
-            .child(small(name, if active { p.accent } else { p.secondary }))
+            .child(small(
+                name,
+                if active {
+                    p.selection_edge
+                } else {
+                    p.secondary
+                },
+            ))
             .on_press(move |s: &mut State, tx: &mut Tx| s.set_theme(theme, tx));
         button = if active {
             button.fill(Color::srgb(p.selected))
@@ -113,11 +120,10 @@ pub(super) struct Palette {
     pub(super) muted: u32,
     pub(super) accent: u32,
     pub(super) selected: u32,
+    pub(super) selection_edge: u32,
     pub(super) hover: u32,
-    pub(super) ram: u32,
-    pub(super) running: u32,
+    pub(super) ok: u32,
     pub(super) warning: u32,
-    pub(super) high: u32,
     pub(super) critical: u32,
 }
 
@@ -134,75 +140,71 @@ pub(super) const MIDNIGHT: Palette = Palette {
     muted: 0xacb6cf,
     accent: 0x89b4fa,
     selected: 0x303f5c,
+    selection_edge: 0xb6cce5,
     hover: 0x292f42,
-    ram: 0xb4befe,
-    running: 0xa6e3a1,
-    warning: 0xf9e2af,
-    high: 0xfab387,
-    critical: 0xf38ba8,
+    ok: 0xa6e3a1,
+    warning: 0xfab387,
+    critical: 0xf0a8ad,
 };
 
 const WHEAT: Palette = Palette {
-    window: 0xf9efc8,
-    surface: 0xfffbee,
-    alternate: 0xfcf5dc,
-    elevated: 0xf6e8b6,
-    header: 0xf4e5ac,
-    border: 0xd8c99a,
+    window: 0xf9f2d9,
+    surface: 0xfffcf4,
+    alternate: 0xfbf6e8,
+    elevated: 0xf5ebce,
+    header: 0xf3e8c6,
+    border: 0xdbd0b1,
     outline: 0x887451,
     text: 0x302a21,
     secondary: 0x4c4233,
     muted: 0x65583f,
-    accent: 0x9b400e,
-    selected: 0xffdeb0,
-    hover: 0xfbecc2,
-    ram: 0x6e5727,
-    running: 0x465b34,
-    warning: 0x795508,
-    high: 0xa43a0d,
-    critical: 0x982c23,
+    accent: 0x824a2b,
+    selected: 0xf6e1c5,
+    selection_edge: 0x796032,
+    hover: 0xf8efd9,
+    ok: 0x506047,
+    warning: 0x89502b,
+    critical: 0x873e38,
 };
 
 const GRAPHITE: Palette = Palette {
-    window: 0x121416,
-    surface: 0x171a1d,
-    alternate: 0x1b1e21,
-    elevated: 0x25292f,
-    header: 0x202328,
-    border: 0x353a42,
-    outline: 0x858e9d,
-    text: 0xe6e8ec,
-    secondary: 0xc4cad3,
-    muted: 0xacb4c0,
+    window: 0x2c2d2f,
+    surface: 0x343537,
+    alternate: 0x393a3c,
+    elevated: 0x424345,
+    header: 0x3e3f41,
+    border: 0x525457,
+    outline: 0xa0a5ae,
+    text: 0xf1f2f3,
+    secondary: 0xd5d8de,
+    muted: 0xc3c7ce,
     accent: 0xdbcfa7,
-    selected: 0x373630,
-    hover: 0x282c32,
-    ram: 0xbbc1cb,
-    running: 0xc7d4ca,
-    warning: 0xd9cfb4,
-    high: 0xe4c5a6,
-    critical: 0xf6baba,
+    selected: 0x414b56,
+    selection_edge: MIDNIGHT.selection_edge,
+    hover: 0x404246,
+    ok: MIDNIGHT.ok,
+    warning: MIDNIGHT.warning,
+    critical: MIDNIGHT.critical,
 };
 
 const PAPER: Palette = Palette {
-    window: 0xfafaf9,
+    window: 0xfffdf7,
     surface: 0xffffff,
-    alternate: 0xf7f7f6,
-    elevated: 0xececed,
-    header: 0xf1f2f3,
-    border: 0xcfd3db,
-    outline: 0x767c88,
-    text: 0x16171b,
-    secondary: 0x363a43,
-    muted: 0x505664,
-    accent: 0x514526,
-    selected: 0xfef5cc,
-    hover: 0xedeeef,
-    ram: 0x494d56,
-    running: 0x344f45,
-    warning: 0x6a5217,
-    high: 0x80411d,
-    critical: 0x862c39,
+    alternate: 0xfcfbf6,
+    elevated: 0xf2f1e9,
+    header: 0xf6f5ee,
+    border: 0xd8d6ca,
+    outline: 0x79786e,
+    text: 0x20231f,
+    secondary: 0x41463f,
+    muted: 0x565c55,
+    accent: 0x326459,
+    selected: 0xfff2b9,
+    selection_edge: WHEAT.selection_edge,
+    hover: 0xeeefe9,
+    ok: WHEAT.ok,
+    warning: WHEAT.warning,
+    critical: WHEAT.critical,
 };
 
 #[cfg(test)]
@@ -227,17 +229,19 @@ mod tests {
                     p.secondary,
                     p.muted,
                     p.accent,
-                    p.high,
-                    p.critical,
+                    p.selection_edge,
+                    p.ok,
                     p.warning,
-                    p.running,
-                    p.ram,
+                    p.critical,
                 ] {
                     assert!(contrast(fg, bg) >= 4.5, "{fg:x} on {bg:x}");
                 }
             }
-            for fg in [p.accent, p.ram, p.warning, p.high, p.critical] {
+            for fg in [p.ok, p.warning, p.critical] {
                 assert!(contrast(fg, p.border) >= 3.0);
+            }
+            for bg in [p.surface, p.header, p.selected] {
+                assert!(contrast(p.selection_edge, bg) >= 3.0);
             }
             assert!(contrast(p.outline, p.hover) >= 3.0);
         }

@@ -1,15 +1,14 @@
 use super::*;
 
-fn system_color(p: &Palette, value: f32, low: u32) -> u32 {
+fn system_color(p: &Palette, value: f32) -> u32 {
     match value {
-        ..50.0 => low,
-        ..75.0 => p.warning,
-        ..90.0 => p.high,
+        ..50.0 => p.ok,
+        ..90.0 => p.warning,
         _ => p.critical,
     }
 }
 
-fn meter(p: &Palette, value: Option<f32>, low: u32) -> El {
+fn meter(p: &Palette, value: Option<f32>) -> El {
     let track = row()
         .grow(1.0)
         .min_w(0.0)
@@ -22,29 +21,23 @@ fn meter(p: &Palette, value: Option<f32>, low: u32) -> El {
                 .w_frac((v / 100.0).clamp(0.0, 1.0))
                 .h_full()
                 .radius(2.5)
-                .fill(Color::srgb(system_color(p, v, low))),
+                .fill(Color::srgb(system_color(p, v))),
         ),
         None => track,
     }
 }
 
-fn panel(
-    p: &Palette,
-    name: &str,
-    width: f32,
-    growth: f32,
-    usage: Option<(Option<f32>, u32)>,
-) -> El {
+fn panel(p: &Palette, name: &str, width: f32, growth: f32, usage: Option<Option<f32>>) -> El {
     let mut heading = row()
         .w_full()
         .h(24.0)
         .center_y()
         .justify_between()
         .child(label(name, p.text));
-    if let Some((value, color)) = usage {
+    if let Some(value) = usage {
         heading = heading.child(small(
             percent(value),
-            value.map_or(p.muted, |v| system_color(p, v, color)),
+            value.map_or(p.muted, |v| system_color(p, v)),
         ));
     }
     col()
@@ -95,7 +88,7 @@ fn core_meter(p: &Palette, index: usize, usage: Option<f32>, columns: usize) -> 
         .center_y()
         .label(format!("Core {index}: {}", percent(usage)))
         .child(small(name, p.muted).w(width))
-        .child(meter(p, usage, p.accent));
+        .child(meter(p, usage));
     if columns <= 3 {
         let value = usage.map_or_else(|| "—".into(), |value| format!("{value:.0}%"));
         core = core.child(row().w(36.0).justify_end().child(small(value, p.secondary)));
@@ -119,14 +112,8 @@ fn core_grid(p: &Palette, cores: &[Option<f32>]) -> El {
     grid
 }
 
-fn capacity(p: &Palette, card: El, usage: Option<f32>, color: u32, values: Option<[u64; 3]>) -> El {
-    let mut card = card.child(
-        row()
-            .w_full()
-            .h(19.0)
-            .center_y()
-            .child(meter(p, usage, color)),
-    );
+fn capacity(p: &Palette, card: El, usage: Option<f32>, values: Option<[u64; 3]>) -> El {
+    let mut card = card.child(row().w_full().h(19.0).center_y().child(meter(p, usage)));
     for (i, name) in ["Total", "Used", "Free"].into_iter().enumerate() {
         card = card.child(stat(
             p,
@@ -137,147 +124,174 @@ fn capacity(p: &Palette, card: El, usage: Option<f32>, color: u32, values: Optio
     card
 }
 
-pub(super) fn summary(p: &Palette, capture: &crate::Capture, detailed: bool, selected: &str) -> El {
-    let [cpu_name, memory_name, storage_name, network_name] = METRICS;
+fn system_panel(p: &Palette, info: &crate::sample::Overview, width: f32, detailed: bool) -> El {
+    let (rx, tx) = info
+        .rates
+        .map_or_else(|| ("—".into(), "—".into()), |(rx, tx)| (rate(rx), rate(tx)));
+    let description = format!(
+        "Network summary, system-wide. Received {rx}, sent {tx}. Per-process usage unavailable."
+    );
+    if width < 700.0 {
+        return row()
+            .w_full()
+            .h(28.0)
+            .center_y()
+            .justify_between()
+            .px(12.0)
+            .radius(8.0)
+            .fill(Color::srgb(p.surface))
+            .label(description)
+            .child(small("System & Network", p.text))
+            .child(small(format!("↓ {rx}"), p.secondary))
+            .child(small(format!("↑ {tx}"), p.secondary));
+    }
+    let panel = panel(
+        p,
+        "System & Network",
+        if detailed { 252.0 } else { 196.0 },
+        1.0,
+        None,
+    )
+    .label(description)
+    .child(stat(p, "↓ Receive", rx))
+    .child(stat(p, "↑ Send", tx));
+    if !detailed {
+        return panel;
+    }
+    let minutes = info.uptime / 60;
+    let uptime = format!(
+        "{}d {}h {}m",
+        minutes / 1440,
+        minutes / 60 % 24,
+        minutes % 60
+    );
+    let load = info.load.map_or_else(
+        || "—".into(),
+        |[a, b, c]| format!("{a:.2} | {b:.2} | {c:.2}"),
+    );
+    let title = "Load (1 / 5 / 15)";
+    let load = if load.len() > 20 {
+        col()
+            .w_full()
+            .child(small(title, p.muted))
+            .child(row().w_full().justify_end().child(small(load, p.text)))
+    } else {
+        stat(p, title, load)
+    };
+    panel.child(stat(p, "Uptime", uptime)).child(load)
+}
+
+fn gpu_panel(p: &Palette, info: &crate::sample::Overview, detailed: bool, width: f32) -> El {
+    let gpu = &info.gpu;
+    let wide = width >= 1080.0;
+    let min_width = if !detailed {
+        116.0
+    } else if wide {
+        204.0
+    } else {
+        160.0
+    };
+    let card = panel(p, "GPU", min_width, 1.0, Some(gpu.usage))
+        .key("summary-GPU")
+        .child(row().w_full().h(19.0).center_y().child(meter(p, gpu.usage)));
+    if !detailed {
+        return card;
+    }
+    let shared = gpu.shared.map_or_else(|| "—".into(), memory);
+    let card = card
+        .child(
+            small(gpu.model.as_deref().unwrap_or("—"), p.text)
+                .w_full()
+                .truncate(),
+        )
+        .child(stat(
+            p,
+            "Cores",
+            gpu.cores.map_or_else(|| "—".into(), |n| n.to_string()),
+        ));
+    if wide {
+        card.child(stat(p, "Shared RAM", shared))
+    } else {
+        card.child(small("Shared RAM", p.muted))
+            .child(small(shared, p.text))
+    }
+}
+
+pub(super) fn summary(
+    p: &Palette,
+    capture: &crate::Capture,
+    width: f32,
+    height: f32,
+    selected: &str,
+) -> El {
+    let detailed = width >= 1040.0 && height >= 510.0;
+    let [cpu_name, memory_name, storage_name] = METRICS;
     let card = |name, width, growth, usage| {
         let active = selected == name;
-        let title = if active && name == network_name {
-            "Network · System-wide"
-        } else {
-            name
-        };
-        let mut el = panel(p, title, width, growth, usage);
+        let mut el = panel(p, name, width, growth, usage);
         if active {
-            el = el.border(2.0, Color::srgb(p.accent));
+            el = el.border(2.0, Color::srgb(p.selection_edge));
         }
         metric_button(el, name, active, "summary")
     };
     let info = &capture.overview;
     let ram = (capture.total > 0).then(|| capture.used as f32 * 100.0 / capture.total as f32);
-    let show_network = selected == network_name;
-    let network = || {
-        let (rx, tx) = info
-            .rates
-            .map_or_else(|| ("—".into(), "—".into()), |(rx, tx)| (rate(rx), rate(tx)));
-        let width = if show_network { 232.0 } else { 184.0 };
-        let mut panel = card(network_name, width, 1.0, None);
-        const NOTE: &str = "Per-process usage unavailable";
-        if show_network {
-            panel = panel.label(format!(
-                "Network summary, system-wide. Received {rx}, sent {tx}. {NOTE}."
-            ));
-        }
-        panel = panel
-            .child(stat(p, "↓ Receive", rx))
-            .child(stat(p, "↑ Send", tx));
-        if show_network {
-            panel = panel.child(small(NOTE, p.muted));
-        }
-        panel
-    };
-    let cpu = card(cpu_name, 240.0, 4.0, Some((capture.cpu, p.accent)));
-    let mut memory_panel = card(memory_name, 160.0, 1.0, Some((ram, p.ram)));
+    let system = system_panel(p, info, width, detailed);
+    let cpu = card(cpu_name, 240.0, 4.0, Some(capture.cpu));
+    let mut memory_panel = card(memory_name, 160.0, 1.0, Some(ram));
     let strip = row().w_full().px(16.0).pt(10.0).gap(8.0);
-    let gpu = &info.gpu;
+    let gpu = gpu_panel(p, info, detailed, width);
     if !detailed {
-        let bar = |usage, color| {
+        let cpu = cpu.min_w(116.0).child(
             row()
                 .w_full()
-                .h(if show_network { 5.0 } else { 19.0 })
+                .h(19.0)
                 .center_y()
-                .child(meter(p, usage, color))
+                .child(meter(p, capture.cpu)),
+        );
+        let memory = memory_panel.min_w(210.0).child(stat(
+            p,
+            "Used",
+            format!(
+                "{:.1} / {:.1} GiB",
+                capture.used as f64 / (1 << 30) as f64,
+                capture.total as f64 / (1 << 30) as f64
+            ),
+        ));
+        let strip = strip.child(cpu).child(gpu).child(memory);
+        return if width < 700.0 {
+            col()
+                .w_full()
+                .gap(4.0)
+                .child(strip)
+                .child(row().w_full().px(16.0).child(system))
+        } else {
+            strip.child(system)
         };
-        let cpu = cpu.min_w(116.0).child(bar(capture.cpu, p.accent));
-        let gpu = panel(p, "GPU", 116.0, 1.0, Some((gpu.usage, p.accent)))
-            .child(bar(gpu.usage, p.accent));
-        if show_network {
-            return strip
-                .child(col().grow(4.0).min_w(116.0).gap(4.0).child(cpu).child(gpu))
-                .child(memory_panel.min_w(138.0).child(bar(ram, p.ram)))
-                .child(network());
-        }
-        return strip
-            .child(cpu)
-            .child(memory_panel.min_w(210.0).child(stat(
-                p,
-                "Used",
-                format!(
-                    "{:.1} / {:.1} GiB",
-                    capture.used as f64 / (1 << 30) as f64,
-                    capture.total as f64 / (1 << 30) as f64
-                ),
-            )))
-            .child(gpu);
     }
     let cpu = cpu.child(core_grid(p, &info.cores));
     let storage_pct = info
         .storage
         .map(|(total, free)| (total - free) as f32 * 100.0 / total as f32);
-    let mut storage = card(storage_name, 160.0, 1.0, Some((storage_pct, p.accent)));
+    let mut storage = card(storage_name, 160.0, 1.0, Some(storage_pct));
     memory_panel = capacity(
         p,
         memory_panel,
         ram,
-        p.ram,
         Some([capture.total, capture.used, info.free]),
     );
     storage = capacity(
         p,
         storage,
         storage_pct,
-        p.accent,
         info.storage.map(|(t, f)| [t, t - f, f]),
     );
-    let minutes = info.uptime / 60;
-    let mut system = panel(p, "System", 164.0, 1.0, None).child(stat(
-        p,
-        "Uptime",
-        format!(
-            "{}d {}h {}m",
-            minutes / 1440,
-            minutes / 60 % 24,
-            minutes % 60
-        ),
-    ));
-    for (i, name) in ["1m load", "5m load", "15m load"].into_iter().enumerate() {
-        system = system.child(stat(
-            p,
-            name,
-            info.load
-                .map_or_else(|| "—".into(), |v| format!("{:.2}", v[i])),
-        ));
-    }
-    let strip = strip
+    strip
         .child(cpu)
+        .child(gpu)
         .child(memory_panel.child(stat(p, "Available", memory(info.available))))
         .child(storage)
-        .child(network())
-        .child(system);
-    let cores = gpu.cores.map_or_else(|| "—".into(), |n| n.to_string());
-    let shared = gpu.shared.map_or_else(|| "—".into(), memory);
-    let gpu = row()
-        .w_full()
-        .h(34.0)
-        .px(12.0)
-        .gap(12.0)
-        .center_y()
-        .radius(10.0)
-        .fill(Color::srgb(p.surface))
-        .border(1.0, Color::srgb(p.border))
-        .child(label("GPU", p.text))
-        .child(small(gpu.model.as_deref().unwrap_or("—"), p.muted))
-        .child(small(format!("Cores {cores}"), p.muted))
-        .child(meter(p, gpu.usage, p.accent))
-        .child(small(
-            percent(gpu.usage),
-            gpu.usage.map_or(p.muted, |v| system_color(p, v, p.accent)),
-        ))
-        .child(small(format!("Shared RAM {shared}"), p.text));
-    col()
-        .w_full()
-        .gap(8.0)
-        .child(strip)
-        .child(row().w_full().px(16.0).child(gpu))
+        .child(system)
 }
 
 #[cfg(test)]
@@ -319,13 +333,13 @@ mod tests {
         let mut info = crate::sample::Overview::default();
         info.gpu.shared = Some(2 << 30);
         let wide = preview("CPU", info, (1160.0, 740.0), DEFAULT_SIZE).elements();
-        for value in ["GPU", "Cores —", "Shared RAM 2.00 GiB"] {
+        for value in ["GPU", "Cores", "Shared RAM", "2.00 GiB"] {
             assert!(wide.iter().any(|e| e.text.as_deref() == Some(value)));
         }
         let mut info = crate::sample::Overview::default();
         info.gpu.usage = Some(100.0);
-        let narrow = preview("Network", info, (720.0, 520.0), 20).elements();
-        for value in ["GPU", "100.0%", "Network · System-wide"] {
+        let narrow = preview("CPU", info, (720.0, 520.0), 20).elements();
+        for value in ["GPU", "100.0%", "System & Network"] {
             let el = narrow
                 .iter()
                 .find(|e| e.text.as_deref() == Some(value))
@@ -335,22 +349,83 @@ mod tests {
     }
 
     #[test]
-    fn network_detail_follows_selection_and_frozen_rates() {
-        let card = |metric, rates| {
-            let rt = preview(
-                metric,
-                crate::sample::Overview {
-                    rates,
-                    ..Default::default()
-                },
-                (720.0, 360.0),
-                DEFAULT_SIZE,
+    fn shared_ram_keeps_space_between_label_and_value() {
+        for width in [1040., 1080., 1160.] {
+            let mut info = crate::sample::Overview::default();
+            info.gpu.shared = Some(128 << 30);
+            let elements = preview("CPU", info, (width, 510.), DEFAULT_SIZE).elements();
+            let rect = |name| {
+                elements
+                    .iter()
+                    .find(|e| e.text.as_deref() == Some(name))
+                    .unwrap()
+                    .rect
+            };
+            let [x, y, w, h] = rect("Shared RAM");
+            let [a, b, _, _] = rect("128.00 GiB");
+            assert!(x + w + 12. <= a || y + h + 3. <= b, "width {width}");
+        }
+    }
+
+    #[test]
+    fn gpu_card_follows_cpu_without_overlap() {
+        for (width, height, font) in [
+            (1160., 740., 15),
+            (1040., 510., 15),
+            (720., 360., 15),
+            (720., 520., 20),
+        ] {
+            for metric in METRICS {
+                let elements =
+                    preview(metric, Default::default(), (width, height), font).elements();
+                let rect = |key| {
+                    elements
+                        .iter()
+                        .find(|e| e.key.as_deref() == Some(key))
+                        .unwrap()
+                        .rect
+                };
+                let cpu = rect("summary-CPU");
+                let gpu = rect("summary-GPU");
+                assert_eq!(cpu[1], gpu[1]);
+                assert!(cpu[0] + cpu[2] <= gpu[0]);
+                let last = rect("summary-Memory");
+                assert!(
+                    last[0] + last[2] <= width * f32::from(DEFAULT_SIZE) / f32::from(font) + 1.0
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn load_values_fit_beside_or_below_the_label() {
+        for (values, expected) in [
+            ([1.23, 12.34, 12.34], "1.23 | 12.34 | 12.34"),
+            ([123.45; 3], "123.45 | 123.45 | 123.45"),
+        ] {
+            let info = crate::sample::Overview {
+                load: Some(values),
+                ..Default::default()
+            };
+            let elements = preview("CPU", info, (1040., 510.), DEFAULT_SIZE).elements();
+            let rect = |name| {
+                elements
+                    .iter()
+                    .find(|e| e.text.as_deref() == Some(name))
+                    .unwrap()
+                    .rect
+            };
+            let [x, y, w, h] = rect("Load (1 / 5 / 15)");
+            let [a, b, c, _] = rect(expected);
+            assert!(
+                a + c <= 1024. && (x + w <= a || y + h <= b),
+                "{x} {y} {w} {h} {a} {b} {c}"
             );
-            rt.elements()
-                .into_iter()
-                .find(|e| e.key.as_deref() == Some("summary-Network"))
-        };
-        assert!(card("CPU", None).is_none());
+        }
+    }
+
+    #[test]
+    fn system_network_is_informational_and_shows_frozen_rates() {
         for (rates, expected) in [
             (None, "Received —, sent —"),
             (Some((0.0, 0.0)), "Received 0 B/s, sent 0 B/s"),
@@ -359,11 +434,32 @@ mod tests {
                 "Received 1.5 GiB/s, sent 1.5 KiB/s",
             ),
         ] {
-            let el = card("Network", rates).unwrap();
+            let elements = preview(
+                "CPU",
+                crate::sample::Overview {
+                    rates,
+                    ..Default::default()
+                },
+                (1040., 510.),
+                DEFAULT_SIZE,
+            )
+            .elements();
+            assert!(!elements.iter().any(|e| matches!(
+                e.key.as_deref(),
+                Some("selector-Network" | "summary-Network")
+            )));
+            let el = elements
+                .into_iter()
+                .find(|e| {
+                    e.label
+                        .as_deref()
+                        .is_some_and(|s| s.starts_with("Network summary"))
+                })
+                .unwrap();
             let label = el.label.unwrap();
             assert!(label.contains("system-wide") && label.contains(expected));
             assert!(label.contains("Per-process usage unavailable"));
-            assert!(el.rect[0] + el.rect[2] <= 720.0);
+            assert!(el.rect[0] + el.rect[2] <= 1040.0);
         }
     }
 
@@ -371,8 +467,8 @@ mod tests {
     fn system_usage_thresholds() {
         let p = &MIDNIGHT;
         assert_eq!(
-            [0., 50., 75., 90.].map(|v| system_color(p, v, p.accent)),
-            [p.accent, p.warning, p.high, p.critical]
+            [0., 50., 75., 90.].map(|v| system_color(p, v)),
+            [p.ok, p.warning, p.warning, p.critical]
         );
     }
 }
