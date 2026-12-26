@@ -126,7 +126,7 @@ pub struct Sampler {
     system: System,
     gpu: Option<gpu::Device>,
     network: Option<Counters>,
-    last: Option<Instant>,
+    pub(super) last: Option<Instant>,
     previous: HashMap<Identity, Previous>,
     clock: u64,
     timebase: Option<(u32, u32)>,
