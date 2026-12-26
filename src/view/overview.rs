@@ -171,10 +171,10 @@ fn system_panel(p: &Palette, info: &crate::sample::Overview, stacked: bool, deta
     );
     let load = info.load.map_or_else(
         || "—".into(),
-        |[a, b, c]| format!("{a:.2} | {b:.2} | {c:.2}"),
+        |[a, b, c]| format!("{a:.2} | {b:.2} | {c:.2}"),
     );
-    let title = "Load (1 / 5 / 15)";
-    let load = if load.len() > 20 {
+    let title = "Load (1/5/15)";
+    let load = if load.chars().count() > 21 {
         col()
             .w_full()
             .child(small(title, p.muted))
@@ -399,8 +399,9 @@ mod tests {
     #[test]
     fn load_values_fit_beside_or_below_the_label() {
         for (values, expected) in [
-            ([1.23, 12.34, 12.34], "1.23 | 12.34 | 12.34"),
-            ([123.45; 3], "123.45 | 123.45 | 123.45"),
+            ([1.23, 12.34, 12.34], "1.23 | 12.34 | 12.34"),
+            ([88.88; 3], "88.88 | 88.88 | 88.88"),
+            ([123.45; 3], "123.45 | 123.45 | 123.45"),
         ] {
             let info = crate::sample::Overview {
                 load: Some(values),
@@ -414,12 +415,17 @@ mod tests {
                     .unwrap()
                     .rect
             };
-            let [x, y, w, h] = rect("Load (1 / 5 / 15)");
+            let [x, y, w, h] = rect("Load (1/5/15)");
             let [a, b, c, _] = rect(expected);
-            assert!(
-                a + c <= 1024. && (x + w <= a || y + h <= b),
-                "{x} {y} {w} {h} {a} {b} {c}"
-            );
+            let [u, _, width, _] = rect("0d 0h 0m");
+            assert!(a + c <= 1024.0);
+            assert!((a + c - u - width).abs() < 1.0);
+            if values[0] < 100.0 {
+                assert_eq!(y, b);
+                assert!(x + w + 8.0 <= a, "label ends at {}, value at {a}", x + w);
+            } else {
+                assert!(y + h <= b);
+            }
         }
     }
 
