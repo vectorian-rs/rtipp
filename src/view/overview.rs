@@ -277,11 +277,15 @@ fn gpu_panel(
     } else {
         160.0
     };
-    let card = panel(p, "GPU", min_width, 1.0, Some(gpu.usage))
-        .key("summary-GPU")
-        .child(trend(p, history, "GPU utilization", 100., |pt| {
-            pt.gpu_percent.map(f64::from)
-        }));
+    let card = metric_button(
+        panel(p, "GPU", min_width, 1.0, Some(gpu.usage)),
+        "GPU",
+        false,
+        "summary",
+    )
+    .child(trend(p, history, "GPU utilization", 100., |pt| {
+        pt.gpu_percent.map(f64::from)
+    }));
     if !detailed {
         return card;
     }
@@ -305,6 +309,91 @@ fn gpu_panel(
     }
 }
 
+fn gpu_chart(p: &Palette, history: &History, tall: bool, empty: bool) -> El {
+    let mut chart = row().w_full().h(if tall { 100. } else { 38. });
+    if empty {
+        return chart
+            .center()
+            .child(small("No GPU utilization samples", p.muted));
+    }
+    if tall {
+        let scale = col()
+            .h_full()
+            .justify_between()
+            .child(small("100%", p.muted))
+            .child(small("50%", p.muted))
+            .child(small("0%", p.muted));
+        chart = chart.gap(10.).child(scale);
+    }
+    let line = trend(p, history, "GPU utilization, 0–100%", 100., |pt| {
+        pt.gpu_percent.map(f64::from)
+    });
+    chart.child(line.h_full().shrink().min_w(0.))
+}
+
+fn gpu_view(p: &Palette, info: &crate::sample::Overview, history: &History, height: f32) -> El {
+    let gpu = &info.gpu;
+    let mut min = 100_f32;
+    let mut max = 0_f32;
+    let mut sum = 0.;
+    let mut count = 0;
+    for value in history.points.iter().filter_map(|pt| pt.gpu_percent) {
+        min = min.min(value);
+        max = max.max(value);
+        sum += value;
+        count += 1;
+    }
+    let model = gpu.model.as_deref().unwrap_or("—");
+    let cores = gpu.cores.map_or_else(|| "—".into(), |n| n.to_string());
+    let shared = gpu.shared.map_or_else(|| "—".into(), memory);
+    let heading = row()
+        .w_full()
+        .center_y()
+        .gap(14.)
+        .child(label("System GPU", p.text))
+        .child(
+            small(model, p.secondary)
+                .grow(1.)
+                .shrink()
+                .min_w(0.)
+                .truncate()
+                .help_when_truncated(model),
+        )
+        .child(small(format!("Cores  {cores}"), p.secondary))
+        .child(small(format!("Shared RAM  {shared}"), p.secondary));
+    let mut stats = row().w_full().center_y().justify_between();
+    for (name, value) in [
+        ("Current", gpu.usage),
+        ("Min", (count > 0).then_some(min)),
+        ("Max", (count > 0).then_some(max)),
+        ("Avg", (count > 0).then(|| sum / count as f32)),
+    ] {
+        stats = stats.child(
+            row()
+                .gap(6.)
+                .child(small(name, p.muted))
+                .child(small(percent(value), p.text)),
+        );
+    }
+    let stats = stats.child(small("Last 2 min", p.muted)).help(format!(
+        "Min, max and arithmetic mean of {count} available GPU readings"
+    ));
+    row().w_full().px(16.).pt(8.).child(
+        col()
+            .key("gpu-view")
+            .w_full()
+            .px(12.)
+            .py(8.)
+            .gap(5.)
+            .radius(10.)
+            .fill(Color::srgb(p.surface))
+            .border(1., Color::srgb(p.border))
+            .child(heading)
+            .child(gpu_chart(p, history, height >= 510., count == 0))
+            .child(stats),
+    )
+}
+
 pub(super) fn summary(
     p: &Palette,
     capture: &crate::Capture,
@@ -313,8 +402,11 @@ pub(super) fn summary(
     selected: &str,
     history: &History,
 ) -> El {
+    if selected == "GPU" {
+        return gpu_view(p, &capture.overview, history, height);
+    }
     let detailed = width >= 1040.0 && height >= 510.0;
-    let [cpu_name, memory_name, storage_name] = METRICS;
+    let [cpu_name, _, memory_name, storage_name] = METRICS;
     let card = |name, width, growth, usage| {
         let active = selected == name;
         let mut el = panel(p, name, width, growth, usage);
@@ -570,7 +662,7 @@ mod tests {
             (720., 360., 15),
             (720., 520., 20),
         ] {
-            for metric in METRICS {
+            for metric in ["CPU", "Memory", "Storage"] {
                 let elements =
                     preview(metric, Default::default(), (width, height), font).elements();
                 let rect = |key| {

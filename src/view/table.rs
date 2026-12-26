@@ -40,6 +40,7 @@ pub(super) fn process_list(p: &'static Palette, s: &State, width: f32) -> El {
         .key(TABLE)
         .role("listbox")
         .label(match s.metric {
+            "GPU" => "Processes show CPU and resident memory, not GPU usage. 100% CPU equals one logical core.",
             "Memory" => "Memory view. Processes show resident memory and its share of physical RAM. 100% CPU equals one logical core.",
             "Storage" => "Task-attributed disk I/O. Rates and cumulative bytes, not file operations, device throughput or volume space.",
             _ => "Processes. 100% CPU equals one logical core. CPU Time is cumulative user and system time. Memory is resident memory.",

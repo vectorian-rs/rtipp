@@ -63,6 +63,7 @@ fn compare<T: PartialOrd>(a: Option<T>, b: Option<T>, desc: bool) -> Ordering {
 impl State {
     fn columns(&self) -> impl Iterator<Item = (Column, &'static str, f32, f32)> {
         let metrics: &[Column] = match self.metric {
+            "GPU" => &[Cpu, Memory, Runtime],
             "Memory" => &[Memory, MemoryPercent, Cpu, Runtime],
             "Storage" => &[ReadRate, WriteRate, BytesRead, BytesWritten],
             _ => &[Cpu, CpuTime, Threads, Memory, Runtime],
@@ -323,7 +324,7 @@ fn label(value: impl Into<String>, color: u32) -> El {
         .color(Color::srgb(color))
 }
 
-pub(super) const METRICS: [&str; 3] = ["CPU", "Memory", "Storage"];
+pub(super) const METRICS: [&str; 4] = ["CPU", "GPU", "Memory", "Storage"];
 
 fn metric_button(el: El, name: &'static str, active: bool, source: &str) -> El {
     el.key(format!("{source}-{name}"))
@@ -357,6 +358,8 @@ pub fn window(state: &State, cx: &mut Cx<State>) -> El {
         .child(controls::titlebar(p, state, inset, width));
     let min_height = if state.selected.is_some() {
         390.0
+    } else if state.metric == "GPU" {
+        270.0
     } else {
         340.0
     };
@@ -640,6 +643,80 @@ mod tests {
     }
 
     #[test]
+    fn gpu_view_shows_system_samples_and_separate_process_context() {
+        for (size, font, theme) in [
+            ((1160., 740.), 15, Theme::Midnight),
+            ((930., 510.), 15, Theme::Wheat),
+            ((720., 360.), 15, Theme::Paper),
+            ((720., 360.), 20, Theme::Graphite),
+        ] {
+            let mut s = state();
+            s.font_size = font;
+            s.theme = theme;
+            s.paused = true;
+            s.select_metric("GPU", &mut Tx::default());
+            assert!(
+                s.columns()
+                    .map(|c| c.0)
+                    .eq([Name, Pid, Status, Cpu, Memory, Runtime])
+            );
+            let capture = s.capture.as_mut().unwrap();
+            capture.overview.gpu.model = Some("Example Silicon Max".into());
+            capture.overview.gpu.cores = Some(32);
+            capture.overview.gpu.shared = Some(2 << 30);
+            let start = std::time::Instant::now();
+            for (sec, value) in [(0, Some(0.)), (3, None), (12, Some(100.)), (22, Some(20.))] {
+                capture.overview.gpu.usage = value;
+                s.history.push(crate::history::Point::new(
+                    start + std::time::Duration::from_secs(sec),
+                    capture,
+                    sec == 12,
+                ));
+            }
+            let mut rt = rune::Runtime::new(s, window, size, rune::Env::new(true, 1.));
+            rt.frame(0.);
+            let elements = rt.elements();
+            let width = size.0 * f32::from(DEFAULT_SIZE) / f32::from(font);
+            for text in [
+                "Example Silicon Max",
+                "Cores  32",
+                "Shared RAM  2.00 GiB",
+                "20.0%",
+                "0.0%",
+                "100.0%",
+                "40.0%",
+                "Last 2 min",
+            ] {
+                let [x, _, w, _] = elements
+                    .iter()
+                    .find(|e| e.text.as_deref() == Some(text))
+                    .unwrap_or_else(|| panic!("{text} at {width}"))
+                    .rect;
+                assert!(x >= 0. && x + w <= width, "{text} at {width}");
+            }
+            let chart = elements
+                .iter()
+                .find(|e| {
+                    e.label
+                        .as_deref()
+                        .is_some_and(|s| s.starts_with("GPU utilization"))
+                })
+                .unwrap();
+            let [x, _, w, h] = chart.rect;
+            assert!(
+                w >= width - 116. && x + w <= width && h > 19.,
+                "{:?}",
+                chart.rect
+            );
+            let table = elements
+                .iter()
+                .find(|e| e.key.as_deref() == Some(TABLE))
+                .unwrap();
+            assert!(table.rect[3] >= 20., "{width}: {:?}", table.rect);
+        }
+    }
+
+    #[test]
     fn selector_and_summary_share_selection() {
         let mut rt =
             rune::Runtime::new(state(), window, (1160.0, 740.0), rune::Env::new(true, 1.0));
@@ -651,7 +728,12 @@ mod tests {
                 rt = rune::Runtime::new(state(), window, (720.0, 480.0), rune::Env::new(true, 1.0));
                 rt.frame(0.0);
             }
-            for name in ["Memory", "Storage", "CPU"] {
+            let names = if compact {
+                ["GPU", "Memory", "Storage", "CPU"]
+            } else {
+                ["Memory", "Storage", "CPU", "GPU"]
+            };
+            for name in names {
                 let key = if compact {
                     source.to_string()
                 } else {
@@ -661,6 +743,14 @@ mod tests {
                 assert_eq!(rt.state.metric, name, "{key}");
                 assert!(rt.state.descending);
                 match name {
+                    "GPU" => {
+                        assert_eq!(rt.state.order, [2, 3, 1, 0]);
+                        assert!(
+                            rt.elements()
+                                .iter()
+                                .any(|e| e.text.as_deref() == Some("No GPU utilization samples"))
+                        );
+                    }
                     "Memory" => assert_eq!(rt.state.order, [0, 1, 2, 3]),
                     "Storage" => assert!(rt.state.column == ReadRate),
                     _ => assert_eq!(rt.state.order, [2, 3, 1, 0]),
@@ -682,7 +772,7 @@ mod tests {
         s.reorder();
         let mut rt = rune::Runtime::new(s, window, (720.0, 360.0), rune::Env::new(true, 1.0));
         rt.frame(0.0);
-        for key in [Key::Tab, Key::Enter, Key::Enter] {
+        for key in [Key::Tab, Key::Enter, Key::Enter, Key::Enter] {
             rt.key(KeyEvent {
                 key,
                 mods: Default::default(),
