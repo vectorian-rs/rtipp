@@ -27,6 +27,10 @@ fn meter(p: &Palette, value: Option<f32>) -> El {
     }
 }
 
+fn meter_line(p: &Palette, usage: Option<f32>) -> El {
+    row().w_full().h(19.0).center_y().child(meter(p, usage))
+}
+
 fn panel(p: &Palette, name: &str, width: f32, growth: f32, usage: Option<Option<f32>>) -> El {
     let mut heading = row()
         .w_full()
@@ -113,7 +117,7 @@ fn core_grid(p: &Palette, cores: &[Option<f32>]) -> El {
 }
 
 fn capacity(p: &Palette, card: El, usage: Option<f32>, values: Option<[u64; 3]>) -> El {
-    let mut card = card.child(row().w_full().h(19.0).center_y().child(meter(p, usage)));
+    let mut card = card.child(meter_line(p, usage));
     for (i, name) in ["Total", "Used", "Free"].into_iter().enumerate() {
         card = card.child(stat(
             p,
@@ -124,14 +128,14 @@ fn capacity(p: &Palette, card: El, usage: Option<f32>, values: Option<[u64; 3]>)
     card
 }
 
-fn system_panel(p: &Palette, info: &crate::sample::Overview, width: f32, detailed: bool) -> El {
+fn system_panel(p: &Palette, info: &crate::sample::Overview, stacked: bool, detailed: bool) -> El {
     let (rx, tx) = info
         .rates
         .map_or_else(|| ("—".into(), "—".into()), |(rx, tx)| (rate(rx), rate(tx)));
     let description = format!(
         "Network summary, system-wide. Received {rx}, sent {tx}. Per-process usage unavailable."
     );
-    if width < 700.0 {
+    if stacked {
         return row()
             .w_full()
             .h(28.0)
@@ -193,7 +197,7 @@ fn gpu_panel(p: &Palette, info: &crate::sample::Overview, detailed: bool, width:
     };
     let card = panel(p, "GPU", min_width, 1.0, Some(gpu.usage))
         .key("summary-GPU")
-        .child(row().w_full().h(19.0).center_y().child(meter(p, gpu.usage)));
+        .child(meter_line(p, gpu.usage));
     if !detailed {
         return card;
     }
@@ -236,19 +240,14 @@ pub(super) fn summary(
     };
     let info = &capture.overview;
     let ram = (capture.total > 0).then(|| capture.used as f32 * 100.0 / capture.total as f32);
-    let system = system_panel(p, info, width, detailed);
+    let stacked = width < 700.0;
+    let system = system_panel(p, info, stacked, detailed);
     let cpu = card(cpu_name, 240.0, 4.0, Some(capture.cpu));
     let mut memory_panel = card(memory_name, 160.0, 1.0, Some(ram));
     let strip = row().w_full().px(16.0).pt(10.0).gap(8.0);
     let gpu = gpu_panel(p, info, detailed, width);
     if !detailed {
-        let cpu = cpu.min_w(116.0).child(
-            row()
-                .w_full()
-                .h(19.0)
-                .center_y()
-                .child(meter(p, capture.cpu)),
-        );
+        let cpu = cpu.min_w(116.0).child(meter_line(p, capture.cpu));
         let memory = memory_panel.min_w(210.0).child(stat(
             p,
             "Used",
@@ -259,7 +258,7 @@ pub(super) fn summary(
             ),
         ));
         let strip = strip.child(cpu).child(gpu).child(memory);
-        return if width < 700.0 {
+        return if stacked {
             col()
                 .w_full()
                 .gap(4.0)
