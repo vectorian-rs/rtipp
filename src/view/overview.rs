@@ -70,7 +70,9 @@ fn stat(p: &Palette, name: &str, value: String) -> El {
 }
 
 fn rate(bytes: f64) -> String {
-    if bytes >= 1048576.0 {
+    if bytes >= 1_073_741_824.0 {
+        format!("{:.1} GiB/s", bytes / 1_073_741_824.0)
+    } else if bytes >= 1048576.0 {
         format!("{:.1} MiB/s", bytes / 1048576.0)
     } else if bytes >= 1024.0 {
         format!("{:.1} KiB/s", bytes / 1024.0)
@@ -139,7 +141,12 @@ pub(super) fn summary(p: &Palette, capture: &crate::Capture, detailed: bool, sel
     let [cpu_name, memory_name, storage_name, network_name] = METRICS;
     let card = |name, width, growth, usage| {
         let active = selected == name;
-        let mut el = panel(p, name, width, growth, usage);
+        let title = if active && name == network_name {
+            "Network · System-wide"
+        } else {
+            name
+        };
+        let mut el = panel(p, title, width, growth, usage);
         if active {
             el = el.border(2.0, Color::srgb(p.accent));
         }
@@ -147,9 +154,36 @@ pub(super) fn summary(p: &Palette, capture: &crate::Capture, detailed: bool, sel
     };
     let info = &capture.overview;
     let ram = (capture.total > 0).then(|| capture.used as f32 * 100.0 / capture.total as f32);
+    let show_network = selected == network_name;
+    let network = || {
+        let (rx, tx) = info
+            .rates
+            .map_or_else(|| ("—".into(), "—".into()), |(rx, tx)| (rate(rx), rate(tx)));
+        let width = if show_network { 232.0 } else { 184.0 };
+        let mut panel = card(network_name, width, 1.0, None);
+        const NOTE: &str = "Per-process usage unavailable";
+        if show_network {
+            panel = panel.label(format!(
+                "Network summary, system-wide. Received {rx}, sent {tx}. {NOTE}."
+            ));
+        }
+        panel = panel
+            .child(stat(p, "↓ Receive", rx))
+            .child(stat(p, "↑ Send", tx));
+        if show_network {
+            panel = panel.child(small(NOTE, p.muted));
+        }
+        panel
+    };
     let cpu = card(cpu_name, 240.0, 4.0, Some((capture.cpu, p.accent)));
     let mut memory_panel = card(memory_name, 160.0, 1.0, Some((ram, p.ram)));
     let strip = row().w_full().px(16.0).pt(10.0).gap(8.0);
+    if !detailed && show_network {
+        return strip
+            .child(cpu.min_w(110.0).child(meter(p, capture.cpu, p.accent)))
+            .child(memory_panel.min_w(138.0).child(meter(p, ram, p.ram)))
+            .child(network());
+    }
     if !detailed {
         return strip
             .child(
@@ -209,22 +243,11 @@ pub(super) fn summary(p: &Palette, capture: &crate::Capture, detailed: bool, sel
                 .map_or_else(|| "—".into(), |v| format!("{:.2}", v[i])),
         ));
     }
-    let network = card(network_name, 184.0, 1.0, None)
-        .child(stat(
-            p,
-            "↓ Receive",
-            info.rates.map_or_else(|| "—".into(), |(rx, _)| rate(rx)),
-        ))
-        .child(stat(
-            p,
-            "↑ Send",
-            info.rates.map_or_else(|| "—".into(), |(_, tx)| rate(tx)),
-        ));
     strip
         .child(cpu)
         .child(memory_panel.child(stat(p, "Available", memory(info.available))))
         .child(storage)
-        .child(network)
+        .child(network())
         .child(system)
 }
 
@@ -237,6 +260,47 @@ mod tests {
         assert_eq!(rate(0.0), "0 B/s");
         assert_eq!(rate(1536.0), "1.5 KiB/s");
         assert_eq!(rate(1048576.0), "1.0 MiB/s");
+    }
+
+    #[test]
+    fn network_detail_follows_selection_and_frozen_rates() {
+        let card = |metric, rates| {
+            let mut state = State::new();
+            state.paused = true;
+            state.metric = metric;
+            state.capture = Some(crate::Capture {
+                at: std::time::UNIX_EPOCH,
+                cpu: None,
+                used: 0,
+                total: 0,
+                rows: vec![],
+                overview: crate::sample::Overview {
+                    rates,
+                    ..Default::default()
+                },
+            });
+            let mut rt =
+                rune::Runtime::new(state, window, (720.0, 360.0), rune::Env::new(true, 1.0));
+            rt.frame(0.0);
+            rt.elements()
+                .into_iter()
+                .find(|e| e.key.as_deref() == Some("summary-Network"))
+        };
+        assert!(card("CPU", None).is_none());
+        for (rates, expected) in [
+            (None, "Received —, sent —"),
+            (Some((0.0, 0.0)), "Received 0 B/s, sent 0 B/s"),
+            (
+                Some((1_610_612_736.0, 1536.0)),
+                "Received 1.5 GiB/s, sent 1.5 KiB/s",
+            ),
+        ] {
+            let el = card("Network", rates).unwrap();
+            let label = el.label.unwrap();
+            assert!(label.contains("system-wide") && label.contains(expected));
+            assert!(label.contains("Per-process usage unavailable"));
+            assert!(el.rect[0] + el.rect[2] <= 720.0);
+        }
     }
 
     #[test]

@@ -34,7 +34,12 @@ pub(super) fn process_list(p: &'static Palette, s: &State, width: f32) -> El {
     let table = col()
         .key(TABLE)
         .role("listbox")
-        .label("Processes. 100% CPU equals one logical core. Memory is resident memory.")
+        .label(match s.metric {
+            "Memory" => "Memory view. Processes show resident memory and its share of physical RAM. 100% CPU equals one logical core.",
+            "Storage" => "Task-attributed disk I/O. Rates and cumulative bytes, not file operations, device throughput or volume space.",
+            "Network" => "Process context only. CPU and resident memory, not network activity. 100% CPU equals one logical core.",
+            _ => "Processes. 100% CPU equals one logical core. CPU Time is cumulative user and system time. Memory is resident memory.",
+        })
         .focusable(true)
         .on_key(navigate)
         .w_full()
@@ -127,6 +132,73 @@ fn headers(p: &Palette, s: &State) -> El {
     bar
 }
 
+fn memory_percent(rss: Option<u64>, total: u64) -> Option<f32> {
+    let bytes = rss?;
+    (total > 0).then(|| bytes as f32 * 100.0 / total as f32)
+}
+
+fn cpu_time(ns: u64) -> String {
+    use std::fmt::Write;
+    let mut time = duration(ns / 1_000_000_000);
+    write!(time, ".{:02}", ns / 10_000_000 % 100).unwrap();
+    time
+}
+
+fn disk_bytes(mut bytes: f64, suffix: &str) -> String {
+    if bytes > 0.0 && bytes < 1.0 {
+        return format!("<1 B{suffix}");
+    }
+    let precision = usize::from(bytes >= 1024.0);
+    let mut unit = "B";
+    for next in ["KiB", "MiB", "GiB", "TiB", "PiB", "EiB"] {
+        if bytes < 1024.0 {
+            break;
+        }
+        bytes /= 1024.0;
+        unit = next;
+    }
+    format!("{bytes:.precision$} {unit}{suffix}")
+}
+
+fn reading<T>(value: Option<T>, format: impl FnOnce(T) -> String) -> String {
+    value.map_or_else(|| "—".into(), format)
+}
+
+fn field_value(s: &State, r: &Row, column: Column) -> (&'static str, String) {
+    match column {
+        Name => ("", r.name.clone()),
+        Pid => (", PID ", r.pid.to_string()),
+        Parent => (", parent PID ", r.parent.to_string()),
+        Path => (", full path ", s.path(r).unwrap_or("—").to_owned()),
+        Status => (", status ", r.status.to_owned()),
+        Cpu => (", CPU ", percent(r.cpu)),
+        CpuTime => (", CPU time ", reading(r.cpu_time, cpu_time)),
+        Threads => (", threads ", reading(r.threads, |n| n.to_string())),
+        ReadRate => (
+            ", disk read rate ",
+            reading(r.disk_rates, |d| disk_bytes(d.0, "/s")),
+        ),
+        WriteRate => (
+            ", disk write rate ",
+            reading(r.disk_rates, |d| disk_bytes(d.1, "/s")),
+        ),
+        BytesRead => (
+            ", total read ",
+            reading(r.disk, |d| disk_bytes(d.0 as f64, "")),
+        ),
+        BytesWritten => (
+            ", total written ",
+            reading(r.disk, |d| disk_bytes(d.1 as f64, "")),
+        ),
+        Memory => (", resident memory ", reading(r.rss, memory)),
+        MemoryPercent => (
+            ", share of physical RAM ",
+            percent(memory_percent(r.rss, s.capture.as_ref().unwrap().total)),
+        ),
+        Runtime => (", runtime ", reading(r.runtime, duration)),
+    }
+}
+
 fn process(p: &Palette, s: &State, i: usize) -> El {
     let r = s.at(i);
     let id = (r.pid, r.start);
@@ -138,31 +210,12 @@ fn process(p: &Palette, s: &State, i: usize) -> El {
     } else {
         p.alternate
     };
-    let cpu = percent(r.cpu);
-    let rss = r.rss.map_or_else(|| "—".into(), memory);
-    let runtime = r.runtime.map_or_else(|| "—".into(), duration);
-    let mut description = format!(
-        "{}, PID {}, {}, CPU {cpu}, resident memory {rss}, runtime {runtime}",
-        r.name, r.pid, r.status
-    );
-    if s.show_parent {
-        description.push_str(&format!(", parent PID {}", r.parent));
-    }
-    if s.show_path {
-        description.push_str(&format!(
-            ", full path {}",
-            s.path(r).unwrap_or("unavailable")
-        ));
-    }
+    let mut description = String::with_capacity(r.name.len() + 160);
     let pinned = r
         .start
         .is_some_and(|start| s.pins.contains(&(r.pid, start)));
-    if pinned {
-        description.push_str(", pinned");
-    }
     let mut item = line()
         .gap(9.0)
-        .label(description)
         .h(HEIGHT)
         .role("option")
         .a11y_selected(selected)
@@ -178,16 +231,13 @@ fn process(p: &Palette, s: &State, i: usize) -> El {
         item.hover(Color::srgb(p.hover))
     };
     for (column, _, width, growth) in s.columns() {
-        let value = match column {
-            Name => r.name.clone(),
-            Pid => r.pid.to_string(),
-            Parent => r.parent.to_string(),
-            Path => s.path(r).unwrap_or("—").to_owned(),
-            Status => r.status.to_owned(),
-            Cpu => cpu.clone(),
-            Memory => rss.clone(),
-            Runtime => runtime.clone(),
-        };
+        let (prefix, value) = field_value(s, r, column);
+        description.push_str(prefix);
+        description.push_str(if column != Name && value == "—" {
+            "unavailable"
+        } else {
+            &value
+        });
         let mut slot = cell(column, width, growth).h(HEIGHT - 2.0);
         let mut content = match column {
             Path => small(value, p.secondary),
@@ -214,7 +264,10 @@ fn process(p: &Palette, s: &State, i: usize) -> El {
         }
         item = item.child(slot.child(content));
     }
-    item
+    if pinned {
+        description.push_str(", pinned");
+    }
+    item.label(description)
 }
 
 fn number(value: String, color: u32) -> El {
@@ -364,8 +417,7 @@ mod tests {
             start: None,
             status: "Sleeping",
             cpu: Some(0.0),
-            rss: None,
-            runtime: None,
+            ..Default::default()
         };
         for (width, compact, expected) in [(1160.0, false, &[7][..]), (540.0, true, &[4, 3][..])] {
             let grid = fields(&MIDNIGHT, &r, width, compact);
@@ -376,6 +428,25 @@ mod tests {
                 .collect();
             assert_eq!(counts, expected);
         }
+    }
+
+    #[test]
+    fn cumulative_time_and_disk_units_distinguish_zero_and_missing() {
+        assert_eq!(cpu_time(90_000_129_000_000), "25:00:00.12");
+        assert_eq!(reading(Some(0), cpu_time), "00:00:00.00");
+        assert_eq!(reading(None, cpu_time), "—");
+        assert_eq!(disk_bytes(0.0, "/s"), "0 B/s");
+        assert_eq!(disk_bytes(0.25, "/s"), "<1 B/s");
+        assert_eq!(disk_bytes(1536.0, "/s"), "1.5 KiB/s");
+        assert_eq!(disk_bytes((3_u64 << 40) as f64, ""), "3.0 TiB");
+    }
+
+    #[test]
+    fn share_of_physical_ram_distinguishes_zero_from_unavailable() {
+        assert_eq!(memory_percent(Some(3 << 30), 8 << 30), Some(37.5));
+        assert_eq!(memory_percent(Some(0), 100), Some(0.0));
+        assert_eq!(memory_percent(None, 100), None);
+        assert_eq!(memory_percent(Some(10), 0), None);
     }
 
     #[test]
