@@ -37,7 +37,6 @@ pub(super) fn process_list(p: &'static Palette, s: &State, width: f32) -> El {
         .label(match s.metric {
             "Memory" => "Memory view. Processes show resident memory and its share of physical RAM. 100% CPU equals one logical core.",
             "Storage" => "Task-attributed disk I/O. Rates and cumulative bytes, not file operations, device throughput or volume space.",
-            "Network" => "Process context only. CPU and resident memory, not network activity. 100% CPU equals one logical core.",
             _ => "Processes. 100% CPU equals one logical core. CPU Time is cumulative user and system time. Memory is resident memory.",
         })
         .focusable(true)
