@@ -1,8 +1,13 @@
 use super::*;
 use rune::tok::Family;
 use rune::{GrowthSpec, ScrollSpec};
+use std::fmt::Write;
 
 const HEIGHT: f32 = 34.0;
+const PADDING: f32 = 16.0;
+const HEADER_GAP: f32 = 4.0;
+const DIVIDER: f32 = 1.0;
+const CELL_GAP: f32 = 2.0 * HEADER_GAP + DIVIDER;
 
 pub(super) fn process_list(p: &'static Palette, s: &State, width: f32) -> El {
     let rows = if s.order.is_empty() {
@@ -46,7 +51,8 @@ pub(super) fn process_list(p: &'static Palette, s: &State, width: f32) -> El {
         .min_h(0.0)
         .scroll(ScrollSpec::default())
         .child(rows);
-    let min_width = 32.0 + s.columns().map(|(_, _, w, _)| w + 9.0).sum::<f32>() - 9.0;
+    let min_width =
+        2.0 * PADDING + s.columns().map(|(_, _, w, _)| w + CELL_GAP).sum::<f32>() - CELL_GAP;
     let grid = col()
         .w(width.max(min_width))
         .h_full()
@@ -81,26 +87,27 @@ fn status_color(p: &Palette, status: &str) -> u32 {
 }
 
 fn line() -> El {
-    row().w_full().px(16.0).center_y()
+    row().w_full().px(PADDING).center_y()
 }
 
 fn cell(column: Column, width: f32, growth: f32) -> El {
     let base = row().min_w(width).grow(growth).h_full().center_y();
-    match column {
-        Name | Status | Path => base,
-        _ => base.justify_end(),
+    if column.is_text() {
+        base
+    } else {
+        base.justify_end()
     }
 }
 
 fn headers(p: &Palette, s: &State) -> El {
     let mut bar = line()
-        .gap(4.0)
+        .gap(HEADER_GAP)
         .h(36.0)
         .fill(Color::srgb(p.header))
         .border_sides([1.0, 0.0, 1.0, 0.0], Color::srgb(p.border));
     for (column, title, width, growth) in s.columns() {
         if column != Name {
-            bar = bar.child(row().w(1.0).h(14.0).fill(Color::srgb(p.border)));
+            bar = bar.child(row().w(DIVIDER).h(14.0).fill(Color::srgb(p.border)));
         }
         let (arrow, direction, color) = if s.column != column {
             ("", "", p.secondary)
@@ -136,7 +143,6 @@ fn memory_percent(rss: Option<u64>, total: u64) -> Option<f32> {
 }
 
 fn cpu_time(ns: u64) -> String {
-    use std::fmt::Write;
     let mut time = duration(ns / 1_000_000_000);
     write!(time, ".{:02}", ns / 10_000_000 % 100).unwrap();
     time
@@ -162,8 +168,8 @@ fn reading<T>(value: Option<T>, format: impl FnOnce(T) -> String) -> String {
     value.map_or_else(|| "—".into(), format)
 }
 
-fn field_value(s: &State, r: &Row, column: Column) -> (&'static str, String) {
-    match column {
+fn field_value(s: &State, r: &Row, column: Column, description: &mut String) -> String {
+    let (prefix, value) = match column {
         Name => ("", r.name.clone()),
         Pid => (", PID ", r.pid.to_string()),
         Parent => (", parent PID ", r.parent.to_string()),
@@ -194,13 +200,59 @@ fn field_value(s: &State, r: &Row, column: Column) -> (&'static str, String) {
             percent(memory_percent(r.rss, s.capture.as_ref().unwrap().total)),
         ),
         Runtime => (", runtime ", reading(r.runtime, duration)),
-    }
+    };
+    description.push_str(prefix);
+    description.push_str(if column != Name && value == "—" {
+        "unavailable"
+    } else {
+        &value
+    });
+    value
 }
 
-fn process(p: &Palette, s: &State, i: usize) -> El {
-    let r = s.at(i);
+fn disclosure(p: &Palette, r: &Row, node: &tree::Node, description: &mut String) -> El {
+    write!(description, ", level {}", node.depth + 1).unwrap();
+    let arrow = row().w(24.0).h(28.0).center();
+    let Some(open) = node.expanded else {
+        return arrow;
+    };
+    let (state, action, glyph) = if open {
+        (", expanded", "Collapse", "⌄")
+    } else {
+        (", collapsed", "Expand", "›")
+    };
+    description.push_str(state);
     let id = (r.pid, r.start);
-    let selected = s.selected == Some(id);
+    arrow
+        .key(format!("branch-{}", r.pid))
+        .role("button")
+        .label(format!("{action} {}", r.name))
+        .hover(Color::srgb(p.hover))
+        .radius(5.0)
+        .child(label(glyph, p.secondary))
+        .on_press(move |s: &mut State, tx: &mut Tx| {
+            let Some(index) = s.index_of(id) else { return };
+            if s.tree.visible.get(index).and_then(|n| n.expanded) == Some(open) {
+                tx.instant();
+                s.toggle_branch(index);
+                tx.focus(TABLE, false);
+            }
+        })
+}
+
+fn process_name(p: &Palette, value: String, pinned: bool, node: Option<&tree::Node>) -> El {
+    let branch = node.is_some_and(|n| n.expanded.is_some());
+    let name = if pinned {
+        format!("★ {value}")
+    } else {
+        value
+    };
+    text(name)
+        .font(TextStyle::new(15.0, if branch { 600.0 } else { 450.0 }))
+        .color(Color::srgb(if pinned { p.accent } else { p.text }))
+}
+
+fn selectable_row(p: &Palette, i: usize, id: (u32, Option<u64>), selected: bool) -> El {
     let bg = if selected {
         p.selected
     } else if i.is_multiple_of(2) {
@@ -208,12 +260,8 @@ fn process(p: &Palette, s: &State, i: usize) -> El {
     } else {
         p.alternate
     };
-    let mut description = String::with_capacity(r.name.len() + 160);
-    let pinned = r
-        .start
-        .is_some_and(|start| s.pins.contains(&(r.pid, start)));
-    let mut item = line()
-        .gap(9.0)
+    let item = line()
+        .gap(CELL_GAP)
         .h(HEIGHT)
         .role("option")
         .a11y_selected(selected)
@@ -223,63 +271,33 @@ fn process(p: &Palette, s: &State, i: usize) -> El {
             tx.focus(TABLE, false);
             tx.scroll_into_view(format!("pid-{}", id.0));
         });
-    item = if selected {
+    if selected {
         item.border_sides([0.0, 0.0, 0.0, 3.0], Color::srgb(p.selection_edge))
     } else {
         item.hover(Color::srgb(p.hover))
-    };
+    }
+}
+
+fn process(p: &Palette, s: &State, i: usize) -> El {
+    let r = s.at(i);
+    let id = (r.pid, r.start);
+    let mut item = selectable_row(p, i, id, s.selected == Some(id));
+    let mut description = String::with_capacity(r.name.len() + 160);
+    let pinned = r
+        .start
+        .is_some_and(|start| s.pins.contains(&(r.pid, start)));
     for (column, _, width, growth) in s.columns() {
-        let (prefix, value) = field_value(s, r, column);
-        description.push_str(prefix);
-        description.push_str(if column != Name && value == "—" {
-            "unavailable"
-        } else {
-            &value
-        });
+        let value = field_value(s, r, column, &mut description);
         let mut slot = cell(column, width, growth).h(HEIGHT - 2.0);
-        let node = s.tree.visible.get(i);
-        if column == Name
-            && let Some(node) = node
-        {
-            description.push_str(&format!(", level {}", node.depth + 1));
-            let mut arrow = row().w(24.0).h(28.0).center();
-            if let Some(open) = node.expanded {
-                description.push_str(if open { ", expanded" } else { ", collapsed" });
-                let action = if open { "Collapse" } else { "Expand" };
-                arrow = arrow
-                    .key(format!("branch-{}", r.pid))
-                    .role("button")
-                    .label(format!("{action} {}", r.name))
-                    .hover(Color::srgb(p.hover))
-                    .radius(5.0)
-                    .child(label(if open { "⌄" } else { "›" }, p.secondary))
-                    .on_press(move |s: &mut State, tx: &mut Tx| {
-                        if let Some(index) = s.index_of(id)
-                            && s.tree
-                                .visible
-                                .get(index)
-                                .is_some_and(|n| n.expanded == Some(open))
-                        {
-                            tx.instant();
-                            s.toggle_branch(index);
-                            tx.focus(TABLE, false);
-                        }
-                    });
-            }
-            slot = slot.pl(node.depth.min(7) as f32 * 14.0).child(arrow);
-        }
         let mut content = match column {
             Path => small(value, p.secondary),
             Name => {
-                let branch = node.is_some_and(|n| n.expanded.is_some());
-                let name = if pinned {
-                    format!("★ {value}")
-                } else {
-                    value
-                };
-                text(name)
-                    .font(TextStyle::new(15.0, if branch { 600.0 } else { 450.0 }))
-                    .color(Color::srgb(if pinned { p.accent } else { p.text }))
+                let node = s.tree.visible.get(i);
+                if let Some(node) = node {
+                    let arrow = disclosure(p, r, node, &mut description);
+                    slot = slot.pl(node.depth.min(7) as f32 * 14.0).child(arrow);
+                }
+                process_name(p, value, pinned, node)
             }
             Status => {
                 slot = slot.gap(4.0).child(label("•", status_color(p, r.status)));
@@ -295,7 +313,7 @@ fn process(p: &Palette, s: &State, i: usize) -> El {
                 number(value, color)
             }
         };
-        if matches!(column, Name | Status | Path) {
+        if column.is_text() {
             content = content.grow(1.0).shrink().truncate();
         }
         item = item.child(slot.child(content));
@@ -316,14 +334,14 @@ fn fields(p: &Palette, r: &Row, width: f32, compact: bool) -> El {
     let columns = if compact { 4 } else { 7 };
     let field = |title: &str, value: El| {
         col()
-            .w((width - 32.0) / columns as f32)
+            .w((width - 2.0 * PADDING) / columns as f32)
             .pr(8.0)
             .gap(2.0)
             .child(small(title, p.muted))
             .child(value.w_full().wrap_anywhere())
     };
-    let rss = r.rss.map_or_else(|| "—".into(), memory);
-    let runtime = r.runtime.map_or_else(|| "—".into(), duration);
+    let rss = reading(r.rss, memory);
+    let runtime = reading(r.runtime, duration);
     let mut cells = [
         field("PID", number(r.pid.to_string(), p.text)),
         field("Parent PID", number(r.parent.to_string(), p.text)),
@@ -425,7 +443,7 @@ pub(super) fn details(p: &Palette, s: &State, r: &Row, width: f32, height: f32) 
         .child(
             col()
                 .w_full()
-                .px(16.0)
+                .px(PADDING)
                 .py(6.0)
                 .gap(if compact { 4.0 } else { 8.0 })
                 .child(heading)
