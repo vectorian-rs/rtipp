@@ -2,15 +2,11 @@
 
 ## Assignments
 
-**Integration baseline: `b4b707f` (50 tests).** Merged: [#9 process views](https://github.com/vectorian-rs/rtipp/pull/9), [#10 GPU](https://github.com/vectorian-rs/rtipp/pull/10), [#11 CPU tree](https://github.com/vectorian-rs/rtipp/pull/11), [#12 overview and themes](https://github.com/vectorian-rs/rtipp/pull/12), [#13 history storage](https://github.com/vectorian-rs/rtipp/pull/13) and [#14 UI simplification](https://github.com/vectorian-rs/rtipp/pull/14). Load alignment followed in `b4b707f`. History is collected but not yet drawn.
+**Integrated on main.** Both workers have handed off. No active implementation assignments. PM owns native verification, controlled benchmarks and release review.
 
-| Owner | Branch and scope | Acceptance at handoff |
-| --- | --- | --- |
-| Worker 1 | `feat/resource-history-ui` · `src/view.rs` and `src/view/` | Compact accessible trends from existing history. Verify gaps, pause, narrow layouts and themes with invented readings. No new polling or animation. |
-| Worker 2 | `perf/runtime-efficiency` · performance tooling, lifecycle, sampling, history and justified release settings | Reproduce and attribute CPU/RSS costs. Retain only measured improvements without changing behavior. Report UI or framework findings to the PM. |
-| PM | `main` · shared documentation, review and integration | Review exact draft heads independently. Measure the runtime candidate first, then the combined build to isolate chart cost. Verify native behavior before release. |
-
-Both workers start from `b4b707f` in separate worktrees. Push a draft PR to `main` with evidence, limitations and unverified checks. Stop at handoff; do not merge or edit shared docs. A separate GPU diagnostics view is a proposal, not a release requirement.
+- #9–14: process tables, GPU and network readings, CPU tree, themes, history storage and UI simplification. Tree cycle handling was simplified in `6d7a49a`.
+- [#17](https://github.com/vectorian-rs/rtipp/pull/17): sequential native benchmarks, not a runtime optimization.
+- [#15](https://github.com/vectorian-rs/rtipp/pull/15) and [#16](https://github.com/vectorian-rs/rtipp/pull/16): dotted history, informational GPU card after Storage and linked title. The dedicated GPU screen stays out of navigation. Per-app GPU usage is unverified and out of scope.
 
 ## 0.1.0 scope and order
 
@@ -18,7 +14,7 @@ Both workers start from `b4b707f` in separate worktrees. Push a draft PR to `mai
 
 1. [x] **Integrate monitoring and controls.** CPU, Memory and Storage process tables; GPU and System & Network summaries; CPU List/Tree; four themes.
 2. [x] **Retain two minutes of system history.** Bounded storage, irregular sampling, coalesced delivery, expiry, failure gaps and pause/resume are covered by tests. No process tables in history.
-3. [ ] **Display trends and investigate runtime cost.** Show CPU, GPU utilization, used RAM and aggregate receive/send when space permits. Preserve table usability and verify the incremental cost against the runtime-only candidate.
+3. [x] **Display trends.** CPU, GPU utilization, used RAM and aggregate receive/send use existing samples. Measure incremental cost on a quiet host before release.
 4. [ ] **Freeze features and verify the candidate.** Run the native walkthrough below and the Phase 1 lifecycle cases. Compare readings over matching intervals. Block release on incorrect attribution, stale updates, selection jumps, inaccessible controls, continuous idle redraw, data leaks or a worker surviving quit.
 5. [ ] **Measure and release.** Run [checks](#checks) and Phase 2 on the exact candidate. Record per-view idle CPU/RSS and paused CPU, size, startup and scrolling against the [targets](#measurement-protocol). Investigate regressions and document any accepted misses. Confirm Cargo and bundle versions, tested OS versions, notices and known limits. After user review, tag the approved main commit `v0.1.0` with build/run instructions. This is a source release, not a signed distribution.
 
@@ -39,7 +35,7 @@ Use the [checked app bundle](#checks). Record the revision, hardware and pass/fa
 - [ ] Switch CPU, Memory and Storage using keyboard and pointer. Check default sort, reselect, pins, selection, search and pause. GPU and System & Network must not act as table selectors. Check disk activity against controlled I/O and GPU at idle and under load; inaccessible readings must differ from zero.
 - [ ] Check the first CPU sort, Parent PID, Full path, narrow scrolling, Unpin and the Activity Monitor shortcut. Follow a selected process for three updates. In Tree, expand and collapse, sort siblings, pin a child, search and clear; verify no duplicates or selection jumps.
 - [ ] Check all palettes, focus, VoiceOver and maximum zoom. Verify GPU shared memory and Load alignment, including large values. Trends must not hide values or crowd out the table.
-- [ ] Once trends land, change cadence, pause, search and sort frozen data, resume after short and >120 s pauses, then sleep/wake and quit. Check expiry, gaps and recovery against the [spec](SPEC.md).
+- [ ] Change cadence, pause, search and sort frozen data, resume after short and >120 s pauses, then sleep/wake and quit. Check expiry, gaps and recovery against the [spec](SPEC.md).
 
 ## 0A — measure Rune before building the table
 
@@ -87,20 +83,20 @@ file "$bin"
 xcrun vtool -show-build "$bin"
 wc -c < "$bin"
 # Only for a clean build of HEAD; otherwise pass the actual build revision.
-BUILD_REVISION=$(git rev-parse HEAD) RUNE_GPU_LOG=1 bun scripts/bench.ts "$bin" >> benchmarks.jsonl
+BUILD_REVISION=$(git rev-parse HEAD) mise run bench > target/bench.jsonl
 ```
 
 Confirm arm64 only, the intended minimum OS and release features. Inspect actual shipped bytes, not `target/` or the lockfile. Verify the app on hardware; a successful compile is not a GPU check.
 
 ## Measurement protocol
 
-Use the M1 Max on macOS 15.7.7 as the first baseline. Record the chip, OS, display refresh rate, power mode, Rust/Rune versions, release profile, row count and whether data is simulated or live. Keep window size, workload and 3-second cadence fixed. Do not include process names or live screenshots in results.
+Use the M1 Max on macOS 15.7.7 as the first baseline. Record the chip, OS, display refresh rate, power mode, Rust/Rune versions, release profile, row count and whether data is simulated or live. Quit other rtipp instances and stop concurrent builds. Keep window size, visibility, power, workload and 3-second cadence fixed. Report median and range across three launches; keep RSS and physical footprint separate. Do not include process names or live screenshots in results.
 
 | Measure | Initial target | How to check |
 | --- | --- | --- |
 | Stripped executable | < 15 MB | Count bytes; report bundle size separately if bundled. |
 | Idle resident memory | < 50 MB | Sample RSS after warm-up; note GPU allocations separately, not as an assumed sum. |
-| Idle / paused CPU | < 0.5% / < 0.1% of one core | Warm up 30 s, average 60 s per state, no interaction. Idle includes sampling. |
+| Idle / paused CPU | < 0.5% / < 0.1% of one core | Warm up 31.5 s, average 60 s per state, no interaction. `mise run bench` measures live idle only; measure paused separately. |
 | Cold launch | < 500 ms | Launch to first usable table, not first valid CPU delta. Separate cold and repeat launches. |
 | Search | < 16 ms | Measure input handling through filtered row order ready for paint on 2,000 rows. Inspect visible lag separately. |
 | Scrolling | Smooth at 60/120 Hz where available | Use Instruments’ Metal System Trace during fast scrolling across a refresh. Inspect missed frames and confirm native GPU submissions. |

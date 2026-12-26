@@ -12,6 +12,10 @@ Choose **CPU**, **Memory** or **Storage** next to the title or click the matchin
 
 **GPU** and **System & Network** are read-only summaries. Network rates and GPU utilization are system-wide, not per-process.
 
+Each dot represents one reading from the last two minutes. Wider layouts also show memory and separate receive/send histories. Pause freezes the charts along with the table.
+
+Click **rtipp** in the title bar to open the [GitHub repository](https://github.com/vectorian-rs/rtipp) in your browser.
+
 1. **Find a busy process.** The table starts sorted by CPU. Click the **Memory** column heading to see the largest processes first, or click the same heading again to reverse the order.
 2. **Narrow the list.** Press **⌘F** and type part of a name or an exact process ID (PID). Search filters the table, but the summary still describes the whole Mac.
 3. **Follow a process.** Select a row to see its executable path, parent PID and other details. Choose **Pin to top**, then clear the search. The process stays above unpinned rows even as the table reorders. Pins last for the session.
