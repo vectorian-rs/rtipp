@@ -2,21 +2,23 @@
 
 ## Assignments
 
-**Current work — [draft PR #9](https://github.com/vectorian-rs/rtipp/pull/9).** Main has the live prototype. The published draft at 3d5f846 includes all four views and passed `mise run check` (36 tests). Both follow-ups start from this commit; their PR bodies contain the implementation prompts.
+**Integration baseline: `b4b707f` (50 tests).** Merged: [#9 process views](https://github.com/vectorian-rs/rtipp/pull/9), [#10 GPU](https://github.com/vectorian-rs/rtipp/pull/10), [#11 CPU tree](https://github.com/vectorian-rs/rtipp/pull/11), [#12 overview and themes](https://github.com/vectorian-rs/rtipp/pull/12), [#13 history storage](https://github.com/vectorian-rs/rtipp/pull/13) and [#14 UI simplification](https://github.com/vectorian-rs/rtipp/pull/14). Load alignment followed in `b4b707f`. History is collected but not yet drawn.
 
-| Owner | Status | Next step |
+| Owner | Branch and scope | Acceptance at handoff |
 | --- | --- | --- |
-| Worker 1 | CPU, Memory and Storage integrated (2309d61) | [#11 CPU tree](https://github.com/vectorian-rs/rtipp/pull/11) · `feat/cpu-process-tree` |
-| Worker 2 | System-wide Network integrated (0fe5680) | [#10 System GPU](https://github.com/vectorian-rs/rtipp/pull/10) · `feat/system-gpu` |
-| PM | Both implementation prompts published | Verify #9 on hardware, review both drafts separately, then coordinate history and release checks. |
+| Worker 1 | `feat/resource-history-ui` · `src/view.rs` and `src/view/` | Compact accessible trends from existing history. Verify gaps, pause, narrow layouts and themes with invented readings. No new polling or animation. |
+| Worker 2 | `perf/runtime-efficiency` · performance tooling, lifecycle, sampling, history and justified release settings | Reproduce and attribute CPU/RSS costs. Retain only measured improvements without changing behavior. Report UI or framework findings to the PM. |
+| PM | `main` · shared documentation, review and integration | Review exact draft heads independently. Measure the runtime candidate first, then the combined build to isolate chart cost. Verify native behavior before release. |
+
+Both workers start from `b4b707f` in separate worktrees. Push a draft PR to `main` with evidence, limitations and unverified checks. Stop at handoff; do not merge or edit shared docs. A separate GPU diagnostics view is a proposal, not a release requirement.
 
 ## 0.1.0 scope and order
 
 **Release goal:** identify a busy process, see whether a spike persisted, and follow it without confusing system readings with process activity. This checklist governs release scope; the prototype milestones below are verification notes, not additional feature commitments.
 
-1. [ ] **Finish the four views.** CPU time and threads, RSS and RAM share, attributed disk rates and totals, and system-only Network as defined in the [spec](SPEC.md). Verify selection, pins, sort, search and pause across switches. Check disk activity against controlled I/O, not file size or free space. Confirm inaccessible counters differ from zero.
-2. [ ] **Add system GPU monitoring and a process tree in parallel.** Validate GPU utilization at idle and under load, check model, core count and shared memory where available, and measure sampling cost. Test tree expansion, sibling sorting, search, pins, missing parents, cycles, exit and PID reuse across refreshes.
-3. [ ] **Add two-minute trends.** CPU, GPU utilization, used RAM and aggregate receive/send. Use existing captures. Test irregular cadence, expiry, missing samples and pause/resume with invented timestamps. Keep the table usable at narrow widths. No new polling.
+1. [x] **Integrate monitoring and controls.** CPU, Memory and Storage process tables; GPU and System & Network summaries; CPU List/Tree; four themes.
+2. [x] **Retain two minutes of system history.** Bounded storage, irregular sampling, coalesced delivery, expiry, failure gaps and pause/resume are covered by tests. No process tables in history.
+3. [ ] **Display trends and investigate runtime cost.** Show CPU, GPU utilization, used RAM and aggregate receive/send when space permits. Preserve table usability and verify the incremental cost against the runtime-only candidate.
 4. [ ] **Freeze features and verify the candidate.** Run the native walkthrough below and the Phase 1 lifecycle cases. Compare readings over matching intervals. Block release on incorrect attribution, stale updates, selection jumps, inaccessible controls, continuous idle redraw, data leaks or a worker surviving quit.
 5. [ ] **Measure and release.** Run [checks](#checks) and Phase 2 on the exact candidate. Record per-view idle CPU/RSS and paused CPU, size, startup and scrolling against the [targets](#measurement-protocol). Investigate regressions and document any accepted misses. Confirm Cargo and bundle versions, tested OS versions, notices and known limits. After user review, tag the approved main commit `v0.1.0` with build/run instructions. This is a source release, not a signed distribution.
 
@@ -32,7 +34,12 @@ Lower priority: virtual memory, performance/efficiency core grouping, multi-term
 
 ### Native walkthrough
 
-Run `mise run app` to [check](#checks) and launch `target/rtipp.app`. Use the bundle rather than the bare binary for the Dock and ⌘Tab icon. Check the table stays at the top through the first CPU sort. Toggle Parent PID and Full path, sort by each, and check horizontal scrolling at narrow widths. Select a process, pin it, filter it out and back, and follow it across three updates. Check Unpin and the Activity Monitor shortcut. Pause, search and sort, then resume and quit. Report functional issues first; do not share live process data.
+Use the [checked app bundle](#checks). Record the revision, hardware and pass/fail/unknown for each case. Use invented data for shared evidence; never share live process data.
+
+- [ ] Switch CPU, Memory and Storage using keyboard and pointer. Check default sort, reselect, pins, selection, search and pause. GPU and System & Network must not act as table selectors. Check disk activity against controlled I/O and GPU at idle and under load; inaccessible readings must differ from zero.
+- [ ] Check the first CPU sort, Parent PID, Full path, narrow scrolling, Unpin and the Activity Monitor shortcut. Follow a selected process for three updates. In Tree, expand and collapse, sort siblings, pin a child, search and clear; verify no duplicates or selection jumps.
+- [ ] Check all palettes, focus, VoiceOver and maximum zoom. Verify GPU shared memory and Load alignment, including large values. Trends must not hide values or crowd out the table.
+- [ ] Once trends land, change cadence, pause, search and sort frozen data, resume after short and >120 s pauses, then sleep/wake and quit. Check expiry, gaps and recovery against the [spec](SPEC.md).
 
 ## 0A — measure Rune before building the table
 
@@ -100,6 +107,15 @@ Use the M1 Max on macOS 15.7.7 as the first baseline. Record the chip, OS, displ
 | Unchanged window | No continuous redraw | Compare visible, paused and occluded traces with no caret animation. Check energy use, not just frame rate. |
 
 ## Results
+
+**Pre-chart baseline · M1 Max, macOS 15.7.7, arm64 release, 3 s refresh.** Sequential live default-view runs, 30 s warm-up and 60 s measured each. Run order: current, previous, current, previous, current. Values within each row follow that order.
+
+| Revision | Mean CPU per run (% of one core) | Mean RSS per run (decimal MB) | Stripped executable (bytes) |
+| --- | --- | --- | ---: |
+| `7758d32` | 0.9829, 0.8830 | 97.44, 93.76 | 18,163,696 |
+| `b4b707f` | 2.7492, 0.8497, 0.9163 | 93.57, 96.11, 95.53 | 18,163,712 |
+
+Current medians: 0.9163% CPU and 95.53 MB RSS. CPU, RSS and executable size all exceed the initial targets. Keep the high first reading; these runs do not establish a regression or improvement. Display, visibility, power mode and workload were not fully controlled. Repeat on the release candidate; paused CPU, energy, launch and interactive latency remain open. Cargo and the local bundle report 0.1.0; the bundle and executable declare macOS 15.0, not yet tested on that version.
 
 **Process row allocations · M1 Max, macOS 15.7.7, Rust 1.99.1.** Compared `src/sample.rs` at dfb64cf (identical at 72f64f8) with f1b1375. A temporary `rustc -O` harness counted allocation calls and requested bytes through a `System` allocator wrapper. Each pass built 726 invented rows with 119 boundary names and 103 successful simulated basename lookups. Full path was off and nothing was selected. One cold pass and two warm passes used the same sampler; both warm counts matched.
 

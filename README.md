@@ -36,7 +36,7 @@ Selection uses a theme-specific highlight (pastel yellow in Paper). Overview met
 **Sampling and drawing run independently.** The table gets fresh data every three seconds by default, but scrolling doesn't wait for the next sample. Scrolling also doesn't trigger more process reads.
 
 1. **Collect.** A Rust worker thread runs the [sampler](src/sample.rs). [sysinfo](https://docs.rs/sysinfo/0.35.2/sysinfo/) supplies system CPU and RAM readings. For individual processes, rtipp calls macOS APIs directly using [libc](https://docs.rs/libc/) and native bindings. This lets it read process statistics without collecting command-line arguments or environment variables.
-2. **Update.** The worker leaves the latest snapshot for the [UI](src/main.rs) rather than queuing every refresh. The table filters and sorts row indices. Selection and pins use PID plus start time, so a new process that reuses a PID doesn't inherit the old process's pin.
+2. **Update.** The worker leaves the latest snapshot for the [UI](src/main.rs) rather than queuing every refresh. The table filters and sorts row indices. Selection and pins use PID plus start time, so a new process that reuses a PID doesn't inherit the old process's pin. The [history](src/history.rs) keeps up to two minutes of system readings in memory, not past process tables.
 3. **Render.** [Rune](https://github.com/anomalyco/rune) builds the window and handles text, layout and input. The [table](src/view/table.rs) uses Rune's `virtual_rows`: it builds rows for the visible part of the list instead of laying out every process on each scroll. Rune draws the interface through **Metal**, Apple's GPU graphics API. The GPU renders the window; it doesn't sample processes.
 
 See [Cargo.toml](Cargo.toml) for dependency versions and enabled features.
@@ -57,14 +57,14 @@ Notice that `State::new` and `view::window` have no parentheses. We're passing f
 
 ### 2. Connect an input to that state
 
-In `search_field` in [src/view.rs](src/view.rs), `row()` arranges children side by side and `col()` stacks them vertically. The search row contains a text input and a label. Look for these two lines on the input:
+In `search_field` in [src/view/controls.rs](src/view/controls.rs), `row()` arranges children side by side and `col()` stacks them vertically. The search row contains a text input and a label. Look for these two lines on the input:
 
 ```rust
 .on_edit(|state: &mut State| &mut state.query)
 .on_input_change(filter)
 ```
 
-The first line tells Rune where to edit the text. The `|state: &mut State|` syntax introduces a closure, a small anonymous function. Here it borrows the state mutably (`&mut State`) and hands Rune just the editable `query` field. The second line tells Rune what to do when the text changes:
+The first line tells Rune where to edit the text. The `|state: &mut State|` syntax introduces a closure, a small anonymous function. Here it borrows the state mutably (`&mut State`) and hands Rune just the editable `query` field. The second line calls `filter` in [src/view.rs](src/view.rs) when the text changes:
 
 ```rust
 fn filter(s: &mut State, tx: &mut Tx) {
