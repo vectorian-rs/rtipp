@@ -14,7 +14,7 @@
 One resizable window, high-contrast palettes, compact rows and aligned numeric columns. Example with invented values:
 
 ```text
-rtipp  [CPU] Memory Storage   Live [3s ↻]  [Midnight | Wheat | Graphite | Paper | System]  [Pause]
+rtipp  [CPU] Memory Storage   — FPS   Live [3s ↻]  [Midnight | Wheat | Graphite | Paper | System]  [Pause]
 CPU 23%    Memory 29%    Storage 70%    GPU 14%    System & Network
 [ Search name or PID     ⌘F ]  [List | Tree]    2 processes   Updated 14:02:06 UTC
 Name                 PID   Status        CPU ↓   CPU time   Threads   Memory   Runtime
@@ -23,6 +23,7 @@ example-editor        42   Sleeping        2%    00:00:12.00      4    86 MiB  0
 example-editor        42   Sleeping         2%     86 MiB   01:12:07
 ```
 
+- Show muted presentation FPS in a fixed-width slot beside status when space permits. Use actual presentation times during motion; show — at rest or without timestamps. Do not start a redraw loop or tie this to sampler pause.
 - Choose Midnight (default), Wheat, Graphite or Paper beside Pause. System follows macOS, using Midnight or Wheat. Cycle with ⌘T or the compact Theme button in narrow windows. The choice lasts for the session.
 - Share semantic colors within the dark and light theme pairs. Keep selection distinct from utilization (pastel yellow selection in Paper). Overview meters change bands at 50% and 90%; these indicate utilization, not faults or memory pressure.
 - Select CPU, Memory or Storage from the title bar or a matching visible card. Both highlight the same metric, initially CPU. Cycle only these three views in compact windows. Switching views resets sorting to the destination default and scrolls to the top. Preserve search, matching selection, pins, optional columns and pause state. Refreshing or reselecting the active view keeps the user’s sort.
@@ -58,6 +59,7 @@ One binary, one window, one owner of each kind of state. These are file responsi
 
 ```text
 src/main.rs           Rune startup, UI state, worker lifetime and sample delivery
+src/fps.rs            presented frame intervals and readout expiry
 src/history.rs        timestamped system points, expiry and capacity limits
 src/sample.rs         native readings, timing and warm-up
 src/sample/gpu.rs     system GPU readings

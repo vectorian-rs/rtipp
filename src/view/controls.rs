@@ -92,8 +92,22 @@ pub(super) fn titlebar(p: &Palette, s: &State, inset: f32, width: f32) -> El {
             )
             .child(row().w(1.).h(21.).fill(Color::srgb(p.border)));
     }
-    bar.child(metric_selector(p, s, available))
-        .child(row().w(7.0).h(7.0).radius(3.5).fill(Color::srgb(color)))
+    bar = bar.child(metric_selector(p, s, available));
+    if available >= 830.0 {
+        let rate = s
+            .fps
+            .shown
+            .map_or_else(|| "— FPS".into(), |n| format!("{n} FPS"));
+        bar = bar.child(
+            text(rate)
+                .key("fps")
+                .w(57.)
+                .font(TextStyle::new(12., 450.).features("'tnum' 1"))
+                .color(Color::srgb(p.muted))
+                .help("Frames presented per second during motion"),
+        );
+    }
+    bar.child(row().w(7.0).h(7.0).radius(3.5).fill(Color::srgb(color)))
         .child(label(status, p.secondary))
         .child(
             button(p, p.elevated)
@@ -106,7 +120,7 @@ pub(super) fn titlebar(p: &Palette, s: &State, inset: f32, width: f32) -> El {
                 .child(small(format!("{}s ↻", s.interval_secs), p.accent))
                 .on_press(State::cycle_interval),
         )
-        .child(theme::switcher(p, s.theme, available < 965.0))
+        .child(theme::switcher(p, s.theme, available < 1030.0))
         .child(
             button(p, p.elevated)
                 .key("pause")

@@ -1,3 +1,4 @@
+mod fps;
 mod history;
 mod sample;
 mod view;
@@ -56,6 +57,7 @@ impl Latest {
 }
 
 struct State {
+    fps: fps::Fps,
     history: History,
     capture: Option<Capture>,
     error: Option<String>,
@@ -85,6 +87,7 @@ struct State {
 impl State {
     fn new() -> Self {
         Self {
+            fps: fps::Fps::default(),
             history: History::default(),
             capture: None,
             error: None,
@@ -315,13 +318,21 @@ fn setup(s: &mut State, wake: rune::Waker) {
 }
 
 fn main() {
-    rune::App::new(AppSpec {
+    let state = State::new();
+    let mut presented = state.fps.counter();
+    AppSpec {
         setup: Some(setup),
-        poll: Some(|s, _, _| s.poll()),
+        poll: Some(|s, _, tx| s.poll() | s.fps.poll(Instant::now(), tx)),
         families: (".SF NS", "ui-monospace"),
         on_key: Some(view::shortcut),
         min_size: Some((720.0, 360.0)),
         ..AppSpec::new("rtipp", (1160.0, 740.0), State::new, view::window)
+    }
+    .with_state(state)
+    .on_frame_presented(move |frame| {
+        if let Some(at) = frame.presented_at() {
+            presented(at);
+        }
     })
     .color_scheme(rune::ColorScheme::Dark)
     .titlebar(rune::Titlebar::new(view::TITLE_HEIGHT))

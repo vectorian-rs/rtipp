@@ -25,6 +25,8 @@ Click **rtipp** in the title bar to open the [GitHub repository](https://github.
 
 Use **↑/↓** in the table to change selection. **Esc** clears search and returns to the table; press it again to close details. **⌘+** and **⌘−** change text size, **⌘0** resets it, and **⌘Q** quits.
 
+On wider windows, **FPS** beside the status shows how many frames rtipp presented per second during motion, averaged over about half a second. It returns to **— FPS** at rest. It measures the window, not the display refresh setting or the rate of system sampling.
+
 Click **3s ↻** in the title bar to cycle through **3, 5, and 10 seconds**. You can change the interval while paused without resuming. It resets to 3 seconds on launch.
 
 Choose **Midnight** (default), **Wheat**, **Graphite** or **Paper** beside Pause. **System** follows macOS, switching between Midnight and Wheat. Press **⌘T** to cycle, or click the **Theme** button in narrow windows. The choice lasts until you quit.

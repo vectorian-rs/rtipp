@@ -341,6 +341,32 @@ fn gpu_view_shows_system_samples_and_separate_process_context() {
 }
 
 #[test]
+fn fps_fits_without_moving_titlebar_controls() {
+    for width in [720., 920., 1160.] {
+        let mut rt = rune::Runtime::new(state(), window, (width, 740.), rune::Env::new(true, 1.));
+        let mut interval = None;
+        for (rate, expected) in [(None, "— FPS"), (Some(120), "120 FPS")] {
+            rt.state.fps.shown = rate;
+            rt.invalidate();
+            rt.frame(0.);
+            let elements = rt.elements();
+            let find = |key| elements.iter().find(|e| e.key.as_deref() == Some(key));
+            let [x, _, w, _] = find("pause").unwrap().rect;
+            assert!(x + w <= width);
+            let button = find("interval").unwrap().rect;
+            assert_eq!(*interval.get_or_insert(button), button);
+            if width == 720. {
+                assert!(find("fps").is_none());
+            } else {
+                let label = find("fps").unwrap();
+                assert_eq!(label.text.as_deref(), Some(expected));
+                assert!(label.rect[0] + label.rect[2] < button[0]);
+            }
+        }
+    }
+}
+
+#[test]
 fn project_link_is_separate_from_the_cpu_selector() {
     let mut rt = rune::Runtime::new(state(), window, (1160., 740.), rune::Env::new(true, 1.));
     rt.frame(0.);
