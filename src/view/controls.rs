@@ -1,5 +1,6 @@
 use super::*;
 use rune::text_input;
+use rune::tok::Family;
 
 fn metric_selector(p: &Palette, s: &State, available: f32) -> El {
     let tab_base = || row().center().h(26.0).px(8.0).radius(6.0);
@@ -85,7 +86,7 @@ pub(super) fn titlebar(p: &Palette, s: &State, inset: f32, width: f32) -> El {
                     .hover(Color::srgb(p.hover))
                     .child(
                         text("rtipp")
-                            .font(TextStyle::new(21., 700.))
+                            .font(TextStyle::new(21., 700.).family(Family::Named("Menlo")))
                             .color(Color::srgb(p.text)),
                     ),
             )
