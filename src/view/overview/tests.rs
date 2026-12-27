@@ -168,6 +168,33 @@ fn core_charts_and_switch_fit_the_detailed_card() {
 }
 
 #[test]
+fn cpu_history_spacing() {
+    for width in [1040., 1160., 1440., 1920.] {
+        let info = crate::sample::Overview {
+            cores: vec![Some(50.); 10],
+            ..Default::default()
+        };
+        let elements = preview("CPU", info, (width, 740.), DEFAULT_SIZE).elements();
+        for name in ["CPU utilization, last 2 minutes", "Core 0 history"] {
+            let plot = elements
+                .iter()
+                .find(|e| e.label.as_deref() == Some(name))
+                .unwrap();
+            let spacing = plot.rect[2] * 3. / 124.;
+            let range = if name.starts_with("CPU") {
+                5.0..=8.0
+            } else {
+                1.0..=2.5
+            };
+            assert!(
+                range.contains(&spacing),
+                "{width}: {name} spacing {spacing}"
+            );
+        }
+    }
+}
+
+#[test]
 fn history_layout() {
     for (width, height, font, count, theme) in [
         (1160., 740., 15, 4, Theme::Midnight),
