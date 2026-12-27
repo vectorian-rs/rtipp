@@ -104,6 +104,19 @@ Use the M1 Max on macOS 15.7.7 as the first baseline. Record the chip, OS, displ
 
 ## Results
 
+**Search and pins · 2026-12-27.** M1 Max, macOS 15.7.7, arm64 release, AC, Low Power Mode off. Default CPU List at 1160×740, 3 s refresh. Three sequential launches per revision, 31.5 s warm-up + 60 s measured each. Median (range), decimal MB. Not frontmost at the end of each run; visibility throughout was not controlled.
+
+| Revision | CPU, % of one core | RSS, MB | Physical footprint, MB | Stripped bytes |
+|---|---:|---:|---:|---:|
+| `7b0697c` | 0.5124 (0.4525–1.0051) | 87.99 (86.55–89.54) | 40.78 (38.98–48.89) | 18,246,688 |
+| `f47d9f9` | 0.4113 (0.3825–0.4384) | 87.96 (87.94–87.98) | 40.45 (40.14–40.77) | 18,246,672 |
+
+A return run of the frozen baseline measured 0.4306% CPU. No idle speedup established. RSS and executable size remain over target. In a separate VM snapshot, IOSurface accounted for 26.8 MiB resident; do not subtract this from RSS. Warm capture on 751 rows took 1.38 ms median thread CPU; isolated task and disk reads took 0.51 and 0.47 ms respectively.
+
+Temporary allocation-counting probes used 2,000 invented rows (250 non-ASCII), 31 batches of 20 query replacements or 15 reorders. In two runs per build, median `WORKER` search through filtered order fell from 127 to 65 µs (2,005 → 255 allocation calls); 10-pin reorder fell from 312–326 to 173–179 µs (16,000 → 0 scratch bytes). These are batch averages, not visible latency. The experimental build also included a tree change not exercised by these flat cases; that change was not retained.
+
+A baseline diagnostic build toggled pause after two samples: median 0.0030% CPU across three launches. First nonempty table draw took 88.51–92.71 ms on those launches. Neither verifies release pause or cold launch. Scripted scroll runs did not reliably stay visible. Still verify foreground and background separately, other views, native pause, cold launch and 60/120 Hz scrolling.
+
 **Pre-chart baseline · M1 Max, macOS 15.7.7, arm64 release, 3 s refresh.** Sequential live default-view runs, 30 s warm-up and 60 s measured each. Run order: current, previous, current, previous, current. Values within each row follow that order.
 
 | Revision | Mean CPU per run (% of one core) | Mean RSS per run (decimal MB) | Stripped executable (bytes) |
