@@ -14,7 +14,6 @@ pub struct Point {
     pub cpu_percent: Option<f32>,
     pub cores: Box<[Option<f32>]>,
     pub gpu_percent: Option<f32>,
-    pub used_bytes: u64,
     pub rx_tx_bytes_per_sec: Option<(f64, f64)>,
 }
 
@@ -27,7 +26,6 @@ impl Point {
             cpu_percent: c.cpu,
             cores: c.overview.cores.as_slice().into(),
             gpu_percent: c.overview.gpu.usage,
-            used_bytes: c.used,
             rx_tx_bytes_per_sec: c.overview.rates,
         }
     }
@@ -114,7 +112,6 @@ mod tests {
                 cpu_percent: Some(99.5),
                 cores: Box::new([None, Some(99.5)]),
                 gpu_percent: Some(0.0),
-                used_bytes: 123456,
                 rx_tx_bytes_per_sec: Some((0.0, 321.5)),
             }
         );

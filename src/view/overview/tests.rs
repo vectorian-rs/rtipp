@@ -10,11 +10,7 @@ fn network_rates_use_binary_units() {
 #[test]
 fn dots_use_elapsed_time_and_skip_missing_samples() {
     let mut history = History::default();
-    let draw = |h: &History| {
-        trace(h, Color::WHITE, 2., 100., |pt| {
-            pt.cpu_percent.map(f64::from)
-        })
-    };
+    let draw = |h: &History| trace(h, Color::WHITE, 2., |pt| pt.cpu_percent);
     assert!(draw(&history).ops.is_empty());
     let start = std::time::Instant::now();
     for (sec, cpu, gap) in [
@@ -32,7 +28,6 @@ fn dots_use_elapsed_time_and_skip_missing_samples() {
             cpu_percent: cpu,
             cores: Box::default(),
             gpu_percent: None,
-            used_bytes: 0,
             rx_tx_bytes_per_sec: None,
         });
     }
@@ -170,8 +165,8 @@ fn core_charts_and_switch_fit_the_detailed_card() {
 #[test]
 fn history_layout() {
     for (width, height, font, count, theme) in [
-        (1160., 740., 15, 4, Theme::Midnight),
-        (1040., 510., 15, 4, Theme::Wheat),
+        (1160., 740., 15, 3, Theme::Midnight),
+        (1040., 510., 15, 3, Theme::Wheat),
         (720., 360., 15, 2, Theme::Paper),
         (720., 520., 20, 2, Theme::Graphite),
         (720., 360., 20, 0, Theme::Midnight),
@@ -215,7 +210,7 @@ fn history_layout() {
             elements
                 .iter()
                 .any(|e| e.key.as_deref() == Some("cores-History")),
-            count == 4
+            count == 3
         );
         let graphs = elements.iter().filter(|e| {
             e.label

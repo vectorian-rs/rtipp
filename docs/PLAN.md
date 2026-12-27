@@ -14,7 +14,7 @@
 
 1. [x] **Integrate monitoring and controls.** CPU, Memory and Storage process tables; GPU and System & Network summaries; CPU List/Tree; four themes.
 2. [x] **Retain two minutes of system history.** Bounded storage, irregular sampling, coalesced delivery, expiry, failure gaps and pause/resume are covered by tests. No process tables in history.
-3. [x] **Display trends.** CPU, GPU utilization, used RAM and aggregate receive/send use existing samples. Measure incremental cost on a quiet host before release.
+3. [x] **Display trends.** CPU, GPU utilization and aggregate receive/send use existing samples. Memory and Storage show current utilization meters. Measure incremental cost on a quiet host before release.
 4. [ ] **Freeze features and verify the candidate.** Run the native walkthrough below and the Phase 1 lifecycle cases. Compare readings over matching intervals. Block release on incorrect attribution, stale updates, selection jumps, inaccessible controls, continuous idle redraw, data leaks or a worker surviving quit.
 5. [ ] **Measure and release.** Run [checks](#checks) and Phase 2 on the exact candidate. Record per-view idle CPU/RSS and paused CPU, size, startup and scrolling against the [targets](#measurement-protocol). Investigate regressions and document any accepted misses. Confirm Cargo and bundle versions, tested OS versions, notices and known limits. After user review, tag the approved main commit `v0.1.0` with build/run instructions. This is a source release, not a signed distribution.
 

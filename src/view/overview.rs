@@ -5,10 +5,9 @@ fn trace(
     history: &History,
     color: Color,
     diameter: f32,
-    max: f64,
-    value: impl Fn(&Point) -> Option<f64>,
+    value: impl Fn(&Point) -> Option<f32>,
 ) -> rune::Shape {
-    let Some(last) = history.points.back().filter(|_| max > 0.) else {
+    let Some(last) = history.points.back() else {
         return rune::Shape::new();
     };
     // Inset the endpoints so the first and newest dots aren't clipped.
@@ -16,7 +15,7 @@ fn trace(
     for point in &history.points {
         let Some(v) = value(point) else { continue };
         let x = 122. - (last.sampled - point.sampled).as_secs_f32();
-        let y = 17. - 15. * (v / max).clamp(0., 1.) as f32;
+        let y = 17. - 15. * (v / 100.).clamp(0., 1.);
         shape = shape.segment([x, y], [x, y], diameter, rune::LineCap::Round, color);
     }
     shape
@@ -27,13 +26,12 @@ fn trend(
     history: &History,
     name: &str,
     diameter: f32,
-    max: f64,
-    value: fn(&Point) -> Option<f64>,
+    value: fn(&Point) -> Option<f32>,
 ) -> El {
     chart(
         p,
         name,
-        trace(history, Color::srgb(p.accent), diameter, max, value),
+        trace(history, Color::srgb(p.accent), diameter, value),
     )
 }
 
@@ -165,8 +163,8 @@ fn core_cell(
     history: Option<&History>,
 ) -> El {
     let plot = if let Some(history) = history {
-        let dots = trace(history, Color::srgb(p.accent), 1.8, 100., |pt| {
-            pt.cores.get(index).copied().flatten().map(f64::from)
+        let dots = trace(history, Color::srgb(p.accent), 1.8, |pt| {
+            pt.cores.get(index).copied().flatten()
         });
         rune::canvas(dots)
             .grow(1.)
@@ -370,8 +368,8 @@ fn gpu_panel(
     };
     let card = panel(p, "GPU", min_width, 1.0, Some(gpu.usage))
         .key("summary-GPU")
-        .child(trend(p, history, "GPU utilization", 2., 100., |pt| {
-            pt.gpu_percent.map(f64::from)
+        .child(trend(p, history, "GPU utilization", 2., |pt| {
+            pt.gpu_percent
         }));
     if !detailed {
         return card;
@@ -412,8 +410,8 @@ fn gpu_chart(p: &Palette, history: &History, tall: bool, empty: bool) -> El {
             .child(small("0%", p.muted));
         chart = chart.gap(10.).child(scale);
     }
-    let line = trend(p, history, "GPU utilization, 0–100%", 2., 100., |pt| {
-        pt.gpu_percent.map(f64::from)
+    let line = trend(p, history, "GPU utilization, 0–100%", 2., |pt| {
+        pt.gpu_percent
     });
     chart.child(line.h_full().shrink().min_w(0.))
 }
@@ -512,8 +510,7 @@ pub(super) fn summary(
         history,
         "CPU utilization",
         3.6,
-        100.,
-        |pt| pt.cpu_percent.map(f64::from),
+        |pt| pt.cpu_percent,
     ));
     let mut memory_panel = card(memory_name, 160.0, 1.0, Some(ram));
     let strip = row().w_full().px(16.0).pt(10.0).gap(8.0);
@@ -552,14 +549,7 @@ pub(super) fn summary(
     let mut storage = card(storage_name, 160.0, 1.0, Some(storage_pct));
     memory_panel = capacity(
         p,
-        memory_panel.child(trend(
-            p,
-            history,
-            "Used physical memory",
-            2.,
-            capture.total as f64,
-            |pt| Some(pt.used_bytes as f64),
-        )),
+        memory_panel.child(meter_line(p, ram)),
         Some([capture.total, capture.used, info.free]),
     );
     storage = capacity(
