@@ -603,6 +603,27 @@ mod tests {
     }
 
     #[test]
+    fn search_clicks_move_the_caret_within_the_query() {
+        let mut s = state();
+        s.query.replace_text("WWWWWWWWWWWWWWWWWWWW");
+        let mut rt = rune::Runtime::new(s, window, (1160., 740.), rune::Env::new(true, 1.));
+        rt.frame(0.);
+        let [x, y, _, h] = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(SEARCH))
+            .unwrap()
+            .rect;
+        let positions = [15., 65., 120.].map(|dx| {
+            rt.pointer_down(x + dx, y + h / 2.);
+            rt.pointer_up(x + dx, y + h / 2.);
+            rt.frame(0.8);
+            rt.state.query.focus
+        });
+        assert!(positions.windows(2).all(|p| p[0] < p[1]), "{positions:?}");
+    }
+
+    #[test]
     fn tree_keys_and_disclosures() {
         let mut rt =
             rune::Runtime::new(family(), window, (1160.0, 740.0), rune::Env::new(true, 1.0));
