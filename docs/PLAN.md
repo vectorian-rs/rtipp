@@ -104,6 +104,18 @@ Use the M1 Max on macOS 15.7.7 as the first baseline. Record the chip, OS, displ
 
 ## Results
 
+**Release size and memory · 2026-12-27.** M1 Max, macOS 15.7.7, arm64, AC, Low Power Mode off. Three alternating launches per profile, default CPU List, 3 s refresh, 31.5 s warm-up + 60 s measured. Screen locked; AppKit reported hidden and inactive at both endpoints and every 10 s. Median (range), decimal MB. Compare only within this series, not to the non-frontmost runs below.
+
+| Revision | Stripped bytes | Hidden CPU, % of one core | RSS, MB | Physical footprint, MB |
+|---|---:|---:|---:|---:|
+| `203f9a3` · `s` | 18,246,672 | 0.3339 (0.3238–0.3892) | 82.20 (81.83–82.33) | 65.13 (64.84–65.15) |
+| `3f99fa7` · `z` | 12,440,016 | 0.3734 (0.3616–0.3849) | 79.97 (79.27–79.98) | 65.14 (62.86–65.52) |
+
+- Keep `z` for size (−31.8%), not as a CPU improvement. It retains full text, Metal, accessibility and unwinding. `text-system` alone gave 14,687,856 bytes but broke search hit testing: three clicks gave byte offsets 0/0/0 instead of 0/3/7. The regression test now covers this.
+- Separate foreground snapshots at ~7 s with `s`: even an empty 1160×740 Rune window without sampling used 73.65 MB RSS vs 88.03 MB for the diagnostic live view. Reducing the live window to 720×360 cut resident IOSurface from 26.8 to 8.1 MiB but RSS only to 84.89 MB. These metrics do not add up to RSS. Keep the default window size. The RSS goal remains open.
+- A `z` diagnostic toggled pause after two captures: hidden CPU 0.0612% (0.0612–0.0620%) across three launches. Not a normal release pause check. Before lock, one scripted `s` run per cadence delivered about 60 and 103 presentations/s at 60 and 120 requested updates/s respectively. The screen locked before candidate scrolling could be measured. Repeat foreground CPU, pause and 60/120 Hz traces on an unlocked display before signoff.
+- A temporary process buffer saved one allocation per warm capture (751,616 → 217,016 requested bytes on 756 rows with `s`). Median thread CPU overlapped across alternating batches (1.315–1.369 vs 1.317–1.336 ms). Do not retain a half-megabyte scratch buffer without a demonstrated benefit.
+
 **Search and pins · 2026-12-27.** M1 Max, macOS 15.7.7, arm64 release, AC, Low Power Mode off. Default CPU List at 1160×740, 3 s refresh. Three sequential launches per revision, 31.5 s warm-up + 60 s measured each. Median (range), decimal MB. Not frontmost at the end of each run; visibility throughout was not controlled.
 
 | Revision | CPU, % of one core | RSS, MB | Physical footprint, MB | Stripped bytes |
