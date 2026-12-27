@@ -60,6 +60,20 @@ fn compare<T: PartialOrd>(a: Option<T>, b: Option<T>, desc: bool) -> Ordering {
     }
 }
 
+fn matches_search(row: &Row, query: &str, pid: Option<u32>) -> bool {
+    if query.is_empty() || pid == Some(row.pid) {
+        return true;
+    }
+    if row.name.is_ascii() {
+        return row
+            .name
+            .as_bytes()
+            .windows(query.len())
+            .any(|part| part.eq_ignore_ascii_case(query.as_bytes()));
+    }
+    row.name.to_lowercase().contains(query)
+}
+
 impl State {
     fn columns(&self) -> impl Iterator<Item = (Column, &'static str, f32, f32)> {
         let metrics: &[Column] = match self.metric {
@@ -147,15 +161,26 @@ impl State {
         let Some(capture) = &self.capture else { return };
         let rows = &capture.rows;
         self.order.clear();
-        self.order.extend((0..rows.len()).filter(|&i| {
-            query.is_empty()
-                || Some(rows[i].pid) == pid
-                || rows[i].name.to_lowercase().contains(&query)
-        }));
+        let mut pinned = 0;
+        for (i, row) in rows.iter().enumerate() {
+            if !matches_search(row, &query, pid) {
+                continue;
+            }
+            let end = self.order.len();
+            self.order.push(i);
+            if !self.pins.is_empty()
+                && row
+                    .start
+                    .is_some_and(|start| self.pins.contains(&(row.pid, start)))
+            {
+                self.order.swap(pinned, end);
+                pinned += 1;
+            }
+        }
         let desc = self.descending;
         let paths = &self.paths;
         let path = |r: &Row| paths.get(&(r.pid, r.start?));
-        self.order.sort_unstable_by(|&i, &j| {
+        let by_column = |&i: &usize, &j: &usize| {
             let (a, b) = (&rows[i], &rows[j]);
             match self.column {
                 Name => compare(Some(&a.name), Some(&b.name), desc),
@@ -176,14 +201,10 @@ impl State {
                 Runtime => compare(a.runtime, b.runtime, desc),
             }
             .then(a.pid.cmp(&b.pid))
-        });
-        if !self.pins.is_empty() {
-            self.order.sort_by_key(|&i| {
-                !rows[i]
-                    .start
-                    .is_some_and(|start| self.pins.contains(&(rows[i].pid, start)))
-            });
-        }
+        };
+        let (pinned, others) = self.order.split_at_mut(pinned);
+        pinned.sort_unstable_by(by_column);
+        others.sort_unstable_by(by_column);
         self.tree.visible.clear();
         if self.tree.enabled && self.metric == "CPU" && query.is_empty() {
             self.tree
@@ -949,6 +970,9 @@ mod tests {
         let mut s = state();
         for (query, expected) in [
             ("  cAFÉ ", Some(2)),
+            ("uDi", Some(0)),
+            ("ORBIT", Some(1)),
+            ("Notes!", None),
             ("321", Some(1)),
             ("32", None),
             (".*", None),
@@ -974,6 +998,19 @@ mod tests {
         s.latest.lock().unwrap().paths = Some(reply);
         assert!(!s.poll());
         assert!(s.paths.is_empty());
+    }
+
+    #[test]
+    fn both_pin_groups_follow_the_column_order() {
+        let mut s = state();
+        s.toggle_pin((320, 123));
+        s.toggle_pin((323, 123));
+        assert_eq!(s.order, [3, 0, 2, 1]);
+        s.sort(Cpu);
+        assert_eq!(s.order, [3, 0, 1, 2]);
+        s.query.replace_text("o");
+        s.reorder();
+        assert_eq!(s.order, [3, 0, 1]);
     }
 
     #[test]
