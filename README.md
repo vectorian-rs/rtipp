@@ -12,7 +12,7 @@ Choose **CPU**, **Memory** or **Storage** next to the title or click the matchin
 
 **GPU** and **System & Network** are read-only summaries. Network rates and GPU utilization are system-wide, not per-process.
 
-Each dot represents one reading from the last two minutes. Wider layouts also show memory and separate receive/send histories. Pause freezes the charts along with the table.
+Each dot represents one reading from the last two minutes. In detailed layouts, the CPU card defaults to **History** per core. Choose **Meters** to see current usage instead. Network rates share a scale: blue ↓ Receive above the centerline, purple ↑ Send below. Pause freezes the charts along with the table.
 
 Click **rtipp** in the title bar to open the [GitHub repository](https://github.com/vectorian-rs/rtipp) in your browser.
 

@@ -12,6 +12,7 @@ pub struct Point {
     pub at: SystemTime,
     pub gap_before: bool,
     pub cpu_percent: Option<f32>,
+    pub cores: Box<[Option<f32>]>,
     pub gpu_percent: Option<f32>,
     pub used_bytes: u64,
     pub rx_tx_bytes_per_sec: Option<(f64, f64)>,
@@ -24,6 +25,7 @@ impl Point {
             at: c.at,
             gap_before,
             cpu_percent: c.cpu,
+            cores: c.overview.cores.as_slice().into(),
             gpu_percent: c.overview.gpu.usage,
             used_bytes: c.used,
             rx_tx_bytes_per_sec: c.overview.rates,
@@ -87,6 +89,7 @@ mod tests {
         let mut spike = capture();
         spike.at += Duration::from_secs(8);
         spike.cpu = Some(99.5);
+        spike.overview.cores = vec![None, Some(99.5)];
         spike.overview.gpu.usage = Some(0.0);
         spike.overview.rates = Some((0.0, 321.5));
         let mut slot = s.latest.lock().unwrap();
@@ -109,6 +112,7 @@ mod tests {
                 at: SystemTime::UNIX_EPOCH + Duration::from_secs(8),
                 gap_before: false,
                 cpu_percent: Some(99.5),
+                cores: Box::new([None, Some(99.5)]),
                 gpu_percent: Some(0.0),
                 used_bytes: 123456,
                 rx_tx_bytes_per_sec: Some((0.0, 321.5)),
@@ -174,19 +178,23 @@ mod tests {
     fn hard_cap_and_inclusive_monotonic_window() {
         let mut h = History::default();
         let start = Instant::now();
+        let mut sample = capture();
+        sample.overview.cores = vec![Some(10.); 32];
         for i in 0..=LIMIT {
             h.push(Point::new(
                 start + Duration::from_millis(i as u64),
-                &capture(),
+                &sample,
                 false,
             ));
         }
         assert_eq!(h.points.len(), LIMIT);
+        let core_bytes: usize = h.points.iter().map(|pt| size_of_val(&*pt.cores)).sum();
+        assert_eq!(core_bytes, LIMIT * 32 * size_of::<Option<f32>>());
+        assert!(h.points.capacity() * size_of::<Point>() + core_bytes <= 23 * 1024);
         assert_eq!(h.points[0].sampled, start + Duration::from_millis(1));
         h.expire(h.points[0].sampled + WINDOW);
         assert_eq!(h.points.len(), LIMIT);
         h.expire(h.points[0].sampled + WINDOW + Duration::from_nanos(1));
         assert_eq!(h.points.len(), LIMIT - 1);
-        assert!(h.points.capacity() * size_of::<Point>() <= 6 * 1024);
     }
 }

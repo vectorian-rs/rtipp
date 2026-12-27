@@ -77,6 +77,7 @@ struct State {
     column: Column,
     descending: bool,
     tree: view::Tree,
+    core_meters: bool,
     order: Vec<usize>,
     selected: Option<(u32, Option<u64>)>,
 }
@@ -105,6 +106,7 @@ impl State {
             column: Column::Cpu,
             descending: true,
             tree: Default::default(),
+            core_meters: false,
             order: Vec::new(),
             selected: None,
         }

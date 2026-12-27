@@ -373,12 +373,13 @@ pub fn window(state: &State, cx: &mut Cx<State>) -> El {
             points.back().map(|p| p.sampled),
             points.len(),
             state.metric,
+            state.core_meters,
             p.surface,
             width.to_bits(),
             height.to_bits(),
         );
         root = root.child(rune::memo("overview", version, || {
-            overview::summary(p, capture, width, height, state.metric, &state.history)
+            overview::summary(p, capture, width, height, state)
         }));
     }
     root = root
@@ -736,6 +737,36 @@ mod tests {
             rt.take_url_requests(),
             ["https://github.com/vectorian-rs/rtipp"]
         );
+    }
+
+    #[test]
+    fn core_switch_only_changes_the_frozen_cpu_card() {
+        let mut s = family();
+        s.capture.as_mut().unwrap().overview.cores = vec![Some(75.); 10];
+        s.toggle();
+        s.select(Some((322, Some(123))));
+        let mut rt = rune::Runtime::new(s, window, (1040., 510.), rune::Env::new(true, 1.));
+        rt.frame(0.);
+        click(&mut rt, "mode-Tree");
+        click(&mut rt, "summary-Memory");
+        let order = rt.state.order.clone();
+        for (button, meters) in [("cores-Meters", true), ("cores-History", false)] {
+            assert_ne!(rt.state.core_meters, meters);
+            click(&mut rt, button);
+            assert_eq!(rt.state.core_meters, meters);
+            assert_eq!(rt.state.metric, "Memory");
+            assert_eq!(rt.state.selected, Some((322, Some(123))));
+            assert_eq!(rt.state.order, order);
+            assert!(rt.state.tree.enabled && rt.state.paused);
+            let plots = rt
+                .elements()
+                .into_iter()
+                .filter(|e| e.label.as_deref() == Some("Core 0 history"))
+                .count();
+            assert_eq!(plots, usize::from(!meters));
+        }
+        click(&mut rt, "summary-CPU");
+        assert_eq!(rt.state.metric, "CPU");
     }
 
     #[test]

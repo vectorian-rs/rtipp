@@ -4,8 +4,9 @@ use crate::history::{History, Point};
 fn trace(
     history: &History,
     color: Color,
+    diameter: f32,
     max: f64,
-    value: fn(&Point) -> Option<f64>,
+    value: impl Fn(&Point) -> Option<f64>,
 ) -> rune::Shape {
     let Some(last) = history.points.back().filter(|_| max > 0.) else {
         return rune::Shape::new();
@@ -16,7 +17,7 @@ fn trace(
         let Some(v) = value(point) else { continue };
         let x = 122. - (last.sampled - point.sampled).as_secs_f32();
         let y = 17. - 15. * (v / max).clamp(0., 1.) as f32;
-        shape = shape.segment([x, y], [x, y], 2., rune::LineCap::Round, color);
+        shape = shape.segment([x, y], [x, y], diameter, rune::LineCap::Round, color);
     }
     shape
 }
@@ -28,8 +29,16 @@ fn trend(
     max: f64,
     value: fn(&Point) -> Option<f64>,
 ) -> El {
+    chart(
+        p,
+        name,
+        trace(history, Color::srgb(p.accent), 2., max, value),
+    )
+}
+
+fn chart(p: &Palette, name: &str, dots: rune::Shape) -> El {
     let description = format!("{name}, last 2 minutes");
-    rune::canvas(trace(history, Color::srgb(p.accent), max, value))
+    rune::canvas(dots)
         .w_full()
         .h(19.)
         .radius(3.)
@@ -95,13 +104,17 @@ fn panel(p: &Palette, name: &str, width: f32, growth: f32, usage: Option<Option<
 }
 
 fn stat(p: &Palette, name: &str, value: String) -> El {
+    stat_row(p.muted, name, value, p.text)
+}
+
+fn stat_row(label_color: u32, name: &str, value: String, value_color: u32) -> El {
     row()
         .w_full()
         .h(19.0)
         .center_y()
         .justify_between()
-        .child(small(name, p.muted))
-        .child(small(value, p.text))
+        .child(small(name, label_color))
+        .child(small(value, value_color))
 }
 
 fn rate(bytes: f64) -> String {
@@ -116,35 +129,81 @@ fn rate(bytes: f64) -> String {
     }
 }
 
-fn core_meter(p: &Palette, index: usize, usage: Option<f32>, columns: usize) -> El {
-    let (name, width) = if columns == 2 {
-        (format!("Core {index}"), 52.0)
+fn core_switch(p: &Palette, meters: bool) -> El {
+    let mut switch = row().h(24.).radius(6.).fill(Color::srgb(p.elevated));
+    for (name, show_meters) in [("Meters", true), ("History", false)] {
+        let active = meters == show_meters;
+        switch = switch.child(
+            row()
+                .key(format!("cores-{name}"))
+                .role("button")
+                .label(format!("CPU core {name}"))
+                .a11y_selected(active)
+                .focusable(!active)
+                .w(57.)
+                .h_full()
+                .center()
+                .radius(6.)
+                .fill(Color::srgb(if active { p.selected } else { p.elevated }))
+                .child(small(name, if active { p.text } else { p.muted }))
+                .on_press(move |s: &mut State, tx: &mut Tx| {
+                    tx.instant();
+                    s.core_meters = show_meters;
+                }),
+        );
+    }
+    switch
+}
+
+fn core_cell(
+    p: &Palette,
+    index: usize,
+    usage: Option<f32>,
+    columns: usize,
+    history: Option<&History>,
+) -> El {
+    let plot = if let Some(history) = history {
+        let dots = trace(history, Color::srgb(p.accent), 1.35, 100., |pt| {
+            pt.cores.get(index).copied().flatten().map(f64::from)
+        });
+        rune::canvas(dots)
+            .grow(1.)
+            .min_w(0.)
+            .h(15.)
+            .radius(2.)
+            .fill(Color::srgb(p.alternate))
+            .label(format!("Core {index} history"))
     } else {
-        (index.to_string(), 18.0)
+        meter(p, usage)
+    };
+    let (name, width) = if columns > 2 {
+        (index.to_string(), 17.)
+    } else {
+        (format!("C{index}"), 24.)
     };
     let mut core = row()
         .grow(1.0)
         .min_w(0.0)
         .h(16.0)
-        .gap(5.0)
+        .gap(3.0)
         .center_y()
         .label(format!("Core {index}: {}", percent(usage)))
         .child(small(name, p.muted).w(width))
-        .child(meter(p, usage));
-    if columns <= 3 {
+        .child(plot);
+    if columns == 2 || (columns == 3 && history.is_none()) {
         let value = usage.map_or_else(|| "—".into(), |value| format!("{value:.0}%"));
         core = core.child(row().w(36.0).justify_end().child(small(value, p.secondary)));
     }
     core
 }
 
-fn core_grid(p: &Palette, cores: &[Option<f32>]) -> El {
+fn core_grid(p: &Palette, cores: &[Option<f32>], history: Option<&History>) -> El {
     let columns = cores.len().div_ceil(6).max(2);
     let mut grid = col().w_full().gap(1.0);
     for (i, chunk) in cores.chunks(columns).enumerate() {
-        let mut line = row().w_full().gap(12.0);
+        let mut line = row().w_full().gap(if columns > 2 { 4. } else { 10. });
         for (j, &usage) in chunk.iter().enumerate() {
-            line = line.child(core_meter(p, i * columns + j, usage, columns));
+            line = line.child(core_cell(p, i * columns + j, usage, columns, history));
         }
         for _ in chunk.len()..columns {
             line = line.child(row().min_w(0.0).grow(1.0));
@@ -163,6 +222,41 @@ fn capacity(p: &Palette, mut card: El, values: Option<[u64; 3]>) -> El {
         ));
     }
     card
+}
+
+fn network_dots(p: &Palette, history: &History, peak: f64) -> rune::Shape {
+    let mut dots = rune::Shape::with_capacity(1 + history.points.len() * 2)
+        .view_box(124., 32.)
+        .segment(
+            [1., 16.],
+            [123., 16.],
+            0.8,
+            rune::LineCap::Round,
+            Color::srgb(p.outline),
+        );
+    let Some(last) = history.points.back() else {
+        return dots;
+    };
+    for point in &history.points {
+        let Some((rx, tx)) = point.rx_tx_bytes_per_sec else {
+            continue;
+        };
+        let x = 122. - (last.sampled - point.sampled).as_secs_f32();
+        // Leave a dot radius on either side of zero, including when both rates are idle.
+        for (y, color) in [
+            (14. - 12. * (rx / peak) as f32, p.receive),
+            (18. + 12. * (tx / peak) as f32, p.send),
+        ] {
+            dots = dots.segment(
+                [x, y],
+                [x, y],
+                2.4,
+                rune::LineCap::Round,
+                Color::srgb(color),
+            );
+        }
+    }
+    dots
 }
 
 fn system_panel(
@@ -200,35 +294,18 @@ fn system_panel(
         None,
     )
     .label(description)
-    .child(stat(p, "↓ Receive", rx));
-    let send = stat(p, "↑ Send", tx);
+    .child(stat_row(p.receive, "↓ Receive", rx, p.text))
+    .child(stat_row(p.send, "↑ Send", tx, p.text));
     if !detailed {
-        return panel.child(send);
+        return panel;
     }
     let peak = history
         .points
         .iter()
         .filter_map(|pt| pt.rx_tx_bytes_per_sec)
         .fold(1.0_f64, |peak, (rx, tx)| peak.max(rx).max(tx));
-    let scale = rate(peak);
-    let panel = panel
-        .child(
-            trend(
-                p,
-                history,
-                &format!("Receive, scale 0–{scale}"),
-                peak,
-                |pt| Some(pt.rx_tx_bytes_per_sec?.0),
-            )
-            .h(14.),
-        )
-        .child(send)
-        .child(
-            trend(p, history, &format!("Send, scale 0–{scale}"), peak, |pt| {
-                Some(pt.rx_tx_bytes_per_sec?.1)
-            })
-            .h(14.),
-        );
+    let legend = format!("Receive above, Send below, shared scale 0–{}", rate(peak));
+    let panel = panel.child(chart(p, &legend, network_dots(p, history, peak)).h(32.));
     let minutes = info.uptime / 60;
     let uptime = format!(
         "{}d {}h {}m",
@@ -386,9 +463,10 @@ pub(super) fn summary(
     capture: &crate::Capture,
     width: f32,
     height: f32,
-    selected: &str,
-    history: &History,
+    state: &State,
 ) -> El {
+    let selected = state.metric;
+    let history = &state.history;
     if selected == "GPU" {
         return gpu_view(p, &capture.overview, history, height);
     }
@@ -438,7 +516,12 @@ pub(super) fn summary(
             strip.child(system)
         };
     }
-    let cpu = cpu.child(core_grid(p, &info.cores));
+    let plots = (!state.core_meters).then_some(history);
+    let cpu = col()
+        .min_w(240.)
+        .grow(4.)
+        .child(cpu.w_full().child(core_grid(p, &info.cores, plots)))
+        .child(core_switch(p, state.core_meters).pin(Some(55.), Some(9.), None, None));
     let storage_pct = info
         .storage
         .map(|(total, free)| (total - free) as f32 * 100.0 / total as f32);
@@ -481,7 +564,11 @@ mod tests {
     #[test]
     fn dots_use_elapsed_time_and_skip_missing_samples() {
         let mut history = History::default();
-        let draw = |h: &History| trace(h, Color::WHITE, 100., |pt| pt.cpu_percent.map(f64::from));
+        let draw = |h: &History| {
+            trace(h, Color::WHITE, 2., 100., |pt| {
+                pt.cpu_percent.map(f64::from)
+            })
+        };
         assert!(draw(&history).ops.is_empty());
         let start = std::time::Instant::now();
         for (sec, cpu, gap) in [
@@ -497,6 +584,7 @@ mod tests {
                 at: UNIX_EPOCH,
                 gap_before: gap,
                 cpu_percent: cpu,
+                cores: Box::default(),
                 gpu_percent: None,
                 used_bytes: 0,
                 rx_tx_bytes_per_sec: None,
@@ -520,10 +608,81 @@ mod tests {
     }
 
     #[test]
+    fn network_rates_share_one_scale_and_keep_equal_values_visible() {
+        let mut history = History::default();
+        let mut capture = crate::Capture {
+            at: UNIX_EPOCH,
+            cpu: None,
+            used: 0,
+            total: 0,
+            rows: vec![],
+            overview: Default::default(),
+        };
+        let start = std::time::Instant::now();
+        for (i, rates) in [None, Some((0., 0.)), Some((100., 50.))]
+            .into_iter()
+            .enumerate()
+        {
+            capture.overview.rates = rates;
+            history.push(Point::new(
+                start + std::time::Duration::from_secs(i as u64 * 3),
+                &capture,
+                false,
+            ));
+        }
+        let dots = network_dots(&MIDNIGHT, &history, 100.);
+        let mut segments = dots.ops.iter().map(|op| {
+            let rune::shape::Op::Segment { a, b, .. } = op else {
+                panic!()
+            };
+            (*a, *b)
+        });
+        assert_eq!(segments.next(), Some(([1., 16.], [123., 16.])));
+        for xy in [[119., 14.], [119., 18.], [122., 2.], [122., 24.]] {
+            assert_eq!(segments.next(), Some((xy, xy)));
+        }
+        assert!(segments.next().is_none());
+    }
+
+    #[test]
+    fn core_charts_and_switch_fit_the_detailed_card() {
+        for n in [8, 10, 12, 16, 24, 32] {
+            let info = crate::sample::Overview {
+                cores: vec![Some(100.); n],
+                ..Default::default()
+            };
+            let elements = preview("CPU", info, (1040., 510.), DEFAULT_SIZE).elements();
+            let rect = |name| {
+                elements
+                    .iter()
+                    .find(|e| e.key.as_deref() == Some(name))
+                    .unwrap()
+                    .rect
+            };
+            let [x, y, w, h] = rect("summary-CPU");
+            let [sx, sy, sw, sh] = rect("cores-History");
+            assert!(sx + sw + 60. <= x + w && sy >= y && sy + sh <= y + 34.);
+            let plots = elements
+                .iter()
+                .filter(|e| e.label.as_deref().is_some_and(|s| s.ends_with(" history")));
+            assert_eq!(plots.clone().count(), n);
+            for plot in plots {
+                let [a, b, pw, ph] = plot.rect;
+                assert!(
+                    pw >= 10. && a >= x && a + pw <= x + w && b + ph <= y + h,
+                    "{n}: {:?} in {:?}",
+                    plot.rect,
+                    rect("summary-CPU")
+                );
+            }
+        }
+    }
+
+    #[test]
     fn history_layout() {
         for (width, height, font, count, theme) in [
-            (1160., 740., 15, 5, Theme::Midnight),
-            (1040., 510., 15, 5, Theme::Wheat),
+            (1160., 740., 15, 4, Theme::Midnight),
+            (1040., 510., 15, 4, Theme::Wheat),
             (720., 360., 15, 2, Theme::Paper),
             (720., 520., 20, 2, Theme::Graphite),
             (720., 360., 20, 0, Theme::Midnight),
@@ -563,6 +722,12 @@ mod tests {
             rt.frame(0.);
             rt.frame(3.);
             let elements = rt.elements();
+            assert_eq!(
+                elements
+                    .iter()
+                    .any(|e| e.key.as_deref() == Some("cores-History")),
+                count == 4
+            );
             let graphs = elements.iter().filter(|e| {
                 e.label
                     .as_deref()
