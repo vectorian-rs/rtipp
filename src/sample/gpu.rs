@@ -1,49 +1,15 @@
-use std::ffi::{CStr, c_char, c_void};
+use super::registry::*;
+use std::ffi::{CStr, c_char};
+#[cfg(test)]
 use std::ptr::null;
 
-type Ref = *const c_void;
-const UTF8: u32 = 0x0800_0100;
-const SINT64: i32 = 4;
-
-#[link(name = "IOKit", kind = "framework")]
 unsafe extern "C" {
     fn IOServiceMatching(name: *const c_char) -> Ref;
     fn IOServiceGetMatchingService(port: u32, matching: Ref) -> u32;
-    fn IORegistryEntryCreateCFProperty(entry: u32, key: Ref, allocator: Ref, options: u32) -> Ref;
-    fn IOObjectRelease(object: u32) -> i32;
-}
-
-#[link(name = "CoreFoundation", kind = "framework")]
-unsafe extern "C" {
-    fn CFRelease(value: Ref);
-    fn CFGetTypeID(value: Ref) -> usize;
     fn CFDictionaryGetTypeID() -> usize;
     fn CFDictionaryGetValue(dict: Ref, key: Ref) -> Ref;
     fn CFStringGetTypeID() -> usize;
-    fn CFStringCreateWithCString(allocator: Ref, text: *const c_char, encoding: u32) -> Ref;
     fn CFStringGetCString(value: Ref, buf: *mut c_char, size: isize, encoding: u32) -> u8;
-    fn CFNumberGetTypeID() -> usize;
-    fn CFNumberIsFloatType(value: Ref) -> u8;
-    fn CFNumberGetValue(value: Ref, kind: i32, out: *mut i64) -> u8;
-}
-
-struct Owned(Ref);
-
-impl Drop for Owned {
-    fn drop(&mut self) {
-        unsafe { CFRelease(self.0) }
-    }
-}
-
-fn key(name: &CStr) -> Option<Owned> {
-    let value = unsafe { CFStringCreateWithCString(null(), name.as_ptr(), UTF8) };
-    (!value.is_null()).then_some(value).map(Owned)
-}
-
-fn property(service: u32, name: &CStr) -> Option<Owned> {
-    let name = key(name)?;
-    let value = unsafe { IORegistryEntryCreateCFProperty(service, name.0, null(), 0) };
-    (!value.is_null()).then_some(value).map(Owned)
 }
 
 fn model(value: Owned) -> Option<String> {
@@ -57,21 +23,6 @@ fn model(value: Owned) -> Option<String> {
         let name = CStr::from_ptr(buf.as_ptr()).to_str().ok()?.trim();
         (!name.is_empty()).then(|| name.to_owned())
     }
-}
-
-// SAFETY: value is null or borrowed from a live property for this call.
-unsafe fn integer(value: Ref) -> Option<u64> {
-    let mut n = 0;
-    unsafe {
-        if value.is_null()
-            || CFGetTypeID(value) != CFNumberGetTypeID()
-            || CFNumberIsFloatType(value) != 0
-            || CFNumberGetValue(value, SINT64, &mut n) == 0
-        {
-            return None;
-        }
-    }
-    n.try_into().ok()
 }
 
 #[derive(Clone, Default)]

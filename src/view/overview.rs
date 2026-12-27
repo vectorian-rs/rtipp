@@ -159,6 +159,7 @@ fn core_cell(
     p: &Palette,
     index: usize,
     usage: Option<f32>,
+    core_type: Option<&crate::sample::Core>,
     columns: usize,
     history: Option<&History>,
 ) -> El {
@@ -176,19 +177,39 @@ fn core_cell(
     } else {
         meter(p, usage)
     };
-    let (name, width) = if columns > 2 {
-        (index.to_string(), 17.)
+    let (name, color, description) = if let Some(core) = core_type {
+        let (prefix, kind, color) = if core.performance {
+            ("P", "Performance", p.performance)
+        } else {
+            ("E", "Efficiency", p.efficiency)
+        };
+        (
+            format!("{prefix}{}", core.number),
+            color,
+            format!(
+                "{kind} core {} · Logical CPU {index} · Cluster {} · {}",
+                core.number,
+                core.cluster,
+                percent(usage)
+            ),
+        )
     } else {
-        (format!("C{index}"), 24.)
+        (
+            format!("C{index}"),
+            p.muted,
+            format!("Core {index}: {}", percent(usage)),
+        )
     };
+    let width = if name.len() == 2 { 17. } else { 25. };
     let mut core = row()
         .grow(1.0)
         .min_w(0.0)
         .h(16.0)
         .gap(3.0)
         .center_y()
-        .label(format!("Core {index}: {}", percent(usage)))
-        .child(small(name, p.muted).w(width))
+        .help(&description)
+        .label(description)
+        .child(small(name, color).w(width))
         .child(plot);
     if columns == 2 || (columns == 3 && history.is_none()) {
         let value = usage.map_or_else(|| "—".into(), |value| format!("{value:.0}%"));
@@ -197,13 +218,22 @@ fn core_cell(
     core
 }
 
-fn core_grid(p: &Palette, cores: &[Option<f32>], history: Option<&History>) -> El {
-    let columns = cores.len().div_ceil(6).max(2);
+fn core_grid(p: &Palette, info: &crate::sample::Overview, history: Option<&History>) -> El {
+    let cores = &info.cores;
+    let columns = cores.len().div_ceil(6).clamp(2, 5);
     let mut grid = col().w_full().gap(1.0);
     for (i, chunk) in cores.chunks(columns).enumerate() {
         let mut line = row().w_full().gap(if columns > 2 { 4. } else { 10. });
         for (j, &usage) in chunk.iter().enumerate() {
-            line = line.child(core_cell(p, i * columns + j, usage, columns, history));
+            let index = i * columns + j;
+            line = line.child(core_cell(
+                p,
+                index,
+                usage,
+                info.topology.get(index),
+                columns,
+                history,
+            ));
         }
         for _ in chunk.len()..columns {
             line = line.child(row().min_w(0.0).grow(1.0));
@@ -225,15 +255,7 @@ fn capacity(p: &Palette, mut card: El, values: Option<[u64; 3]>) -> El {
 }
 
 fn network_dots(p: &Palette, history: &History, peak: f64) -> rune::Shape {
-    let mut dots = rune::Shape::with_capacity(1 + history.points.len() * 2)
-        .view_box(124., 32.)
-        .segment(
-            [1., 16.],
-            [123., 16.],
-            0.8,
-            rune::LineCap::Round,
-            Color::srgb(p.outline),
-        );
+    let mut dots = rune::Shape::with_capacity(history.points.len() * 2).view_box(124., 32.);
     let Some(last) = history.points.back() else {
         return dots;
     };
@@ -520,7 +542,7 @@ pub(super) fn summary(
     let cpu = col()
         .min_w(240.)
         .grow(4.)
-        .child(cpu.w_full().child(core_grid(p, &info.cores, plots)))
+        .child(cpu.w_full().child(core_grid(p, info, plots)))
         .child(core_switch(p, state.core_meters).pin(Some(55.), Some(9.), None, None));
     let storage_pct = info
         .storage
@@ -637,11 +659,54 @@ mod tests {
             };
             (*a, *b)
         });
-        assert_eq!(segments.next(), Some(([1., 16.], [123., 16.])));
         for xy in [[119., 14.], [119., 18.], [122., 2.], [122., 24.]] {
             assert_eq!(segments.next(), Some((xy, xy)));
         }
         assert!(segments.next().is_none());
+    }
+
+    #[test]
+    fn labels_keep_logical_cpu_identity_in_both_modes() {
+        use crate::sample::Core;
+        for meters in [false, true] {
+            let mut s = State::new();
+            s.core_meters = meters;
+            s.capture = Some(crate::Capture {
+                at: UNIX_EPOCH,
+                cpu: None,
+                used: 0,
+                total: 0,
+                rows: vec![],
+                overview: crate::sample::Overview {
+                    cores: vec![Some(42.), None],
+                    topology: &[
+                        Core {
+                            performance: true,
+                            number: 0,
+                            cluster: 2,
+                        },
+                        Core {
+                            performance: false,
+                            number: 0,
+                            cluster: 0,
+                        },
+                    ],
+                    ..Default::default()
+                },
+            });
+            let mut rt = rune::Runtime::new(s, window, (1160., 740.), rune::Env::new(true, 1.));
+            rt.frame(0.);
+            let elements = rt.elements();
+            for name in ["P0", "E0"] {
+                assert!(elements.iter().any(|e| e.text.as_deref() == Some(name)));
+            }
+            for label in [
+                "Performance core 0 · Logical CPU 0 · Cluster 2 · 42.0%",
+                "Efficiency core 0 · Logical CPU 1 · Cluster 0 · —",
+            ] {
+                assert!(elements.iter().any(|e| e.label.as_deref() == Some(label)));
+            }
+        }
     }
 
     #[test]

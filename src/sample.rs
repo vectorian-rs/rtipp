@@ -4,6 +4,9 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use sysinfo::{MINIMUM_CPU_UPDATE_INTERVAL, MemoryRefreshKind, System};
 
 mod gpu;
+mod registry;
+mod topology;
+pub use topology::Core;
 
 pub struct Capture {
     pub at: SystemTime,
@@ -18,6 +21,7 @@ pub struct Capture {
 pub struct Overview {
     pub gpu: gpu::Reading,
     pub cores: Vec<Option<f32>>,
+    pub topology: &'static [Core],
     pub free: u64,
     pub available: u64,
     pub storage: Option<(u64, u64)>, // Startup volume capacity and available bytes.
@@ -124,6 +128,7 @@ pub struct Sampler {
     candidates: Candidates,
     names: HashMap<Identity, CachedName>,
     system: System,
+    topology: &'static [Core],
     gpu: Option<gpu::Device>,
     network: Option<Counters>,
     pub(super) last: Option<Instant>,
@@ -138,6 +143,7 @@ impl Sampler {
             candidates: Candidates::new(),
             names: HashMap::new(),
             system: System::new(),
+            topology: topology::cores(),
             gpu: gpu::Device::open(),
             network: None,
             last: None,
@@ -177,6 +183,11 @@ impl Sampler {
         let loaded = unsafe { libc::getloadavg(load.as_mut_ptr(), 3) } == 3;
         let overview = Overview {
             gpu: self.gpu.as_ref().map(gpu::Device::read).unwrap_or_default(),
+            topology: if self.topology.len() == self.system.cpus().len() {
+                self.topology
+            } else {
+                &[]
+            },
             cores: self
                 .system
                 .cpus()
