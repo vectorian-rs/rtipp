@@ -1,0 +1,28 @@
+{
+  "date": "2026-12-27",
+  "metadata": [
+    "85106e52717b378a01f8ed1d4bea5611313385ac (rtipp production source 3f99fa7)",
+    "Apple M1 Max, macOS 15.7.7, 2×, 120 Hz maximum",
+    "Battery Power, Low Power Mode 1",
+    "Rust 1.99.1, Bun 1.3.10, release z; Rune fdd556d06cf154b9c5667f1b04d272b6dcada424, native Metal, no wgpu",
+    "rtipp: 12440016 bytes, SHA-256 f2833876b19eb5b200b0c79674a075b59f267ff5e156a2dabcd01962195faa55",
+    "Historical controls: two batches, blank diagnostic retained rtipp state but skipped sampling and content. Launch means were rounded to 0.01 MB; per-launch times and loads unavailable."
+  ],
+  "rows": [
+    {"name":"metal3","start":"false,false","end":"false,false","rss":52.88,"footprint":69.48,"surfaces":"53.7M"},
+    {"name":"rune","start":"false,false","end":"true,false","rss":73.5,"footprint":35.77,"surfaces":"13.4M"},
+    {"name":"live","start":"false,false","end":"false,false","rss":83.83,"footprint":37.55,"surfaces":"13.4M"},
+    {"name":"live","start":"true,false","end":"true,false","rss":84.81,"footprint":68.45,"surfaces":"40.3M"},
+    {"name":"rune","start":"true,false","end":"false,false","rss":73.68,"footprint":45.79,"surfaces":"13.4M"},
+    {"name":"metal3","start":"false,false","end":"false,false","rss":52.38,"footprint":69.01,"surfaces":"53.7M"},
+    {"name":"metal3","start":"false,false","end":"false,false","rss":52.54,"footprint":69.22,"surfaces":"53.7M"},
+    {"name":"live","start":"true,false","end":"false,false","rss":85.95,"footprint":66.85,"surfaces":"13.4M"},
+    {"name":"rune","start":"true,false","end":"true,false","rss":72.5,"footprint":46.14,"surfaces":"26.8M"},
+    {"name":"appkit","start":"false,false","end":"false,false","rss":51.3,"footprint":11.91,"surfaces":"—"},
+    {"name":"metal2","start":"false,false","end":"false,false","rss":52.92,"footprint":55.54,"surfaces":"40.3M"},
+    {"name":"metal2","start":"false,false","end":"false,false","rss":52.97,"footprint":55.61,"surfaces":"40.3M"},
+    {"name":"appkit","start":"false,false","end":"false,false","rss":50.25,"footprint":12.04,"surfaces":"—"},
+    {"name":"appkit","start":"false,false","end":"false,false","rss":49.84,"footprint":11.7,"surfaces":"—"},
+    {"name":"metal2","start":"false,false","end":"false,false","rss":52.63,"footprint":55.22,"surfaces":"40.3M"}
+  ]
+}

@@ -90,6 +90,8 @@ Confirm arm64 only, the intended minimum OS and release features. Inspect actual
 
 ## Measurement protocol
 
+For the separate native window investigation, see the [reproduction steps and decision rubric](memory/README.md) and [2026-12-27 results](memory/2026-12-27-result.md). `mise run memory` compares five short-lived controls; it does not replace release measurements.
+
 Use the M1 Max on macOS 15.7.7 as the first baseline. Record the chip, OS, display refresh rate, power mode, Rust/Rune versions, release profile, row count and whether data is simulated or live. Quit other rtipp instances and stop concurrent builds. Keep window size, visibility, power, workload and 3-second cadence fixed. Report median and range across three launches; keep RSS and physical footprint separate. Do not include process names or live screenshots in results.
 
 | Measure | Initial target | How to check |

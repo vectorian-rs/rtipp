@@ -21,6 +21,15 @@ run = [
 description = "Measure three sequential idle runs (set BUILD_REVISION for the supplied release build)"
 run = "bun scripts/bench.ts target/aarch64-apple-darwin/release/rtipp 3"
 
+[tasks.memory]
+description = "Compare native AppKit, Metal, Rune and rtipp memory on an unlocked Mac"
+env = { MACOSX_DEPLOYMENT_TARGET = "15.0" }
+run = "bun scripts/memory/run.ts"
+
+[tasks."memory:report"]
+description = "Render a saved memory series as Markdown (defaults to the first investigation)"
+run = "bun scripts/memory/report.ts"
+
 [tasks.complexity]
 description = "Compare committed HEAD with the merge base of origin/main"
 run = "bun scripts/complexity.ts"

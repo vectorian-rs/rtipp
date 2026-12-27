@@ -45,7 +45,7 @@ Selection uses a theme-specific highlight (pastel yellow in Paper). Overview met
 2. **Update.** The worker leaves the latest snapshot for the [UI](src/main.rs) rather than queuing every refresh. The table filters and sorts row indices. Selection and pins use PID plus start time, so a new process that reuses a PID doesn't inherit the old process's pin. The [history](src/history.rs) keeps up to two minutes of system readings in memory, not past process tables.
 3. **Render.** [Rune](https://github.com/anomalyco/rune) builds the window and handles text, layout and input. The [table](src/view/table.rs) uses Rune's `virtual_rows`: it builds rows for the visible part of the list instead of laying out every process on each scroll. Rune draws the interface through **Metal**, Apple's GPU graphics API. The GPU renders the window; it doesn't sample processes.
 
-See [Cargo.toml](Cargo.toml) for dependency versions and enabled features.
+See [how rtipp uses Rune and Metal](docs/RUNE.md), [the memory investigation](docs/memory/README.md) and [Cargo.toml](Cargo.toml) for the enabled features.
 
 ## Learn Rune by following a keystroke
 
