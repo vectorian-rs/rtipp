@@ -26,13 +26,14 @@ fn trend(
     p: &Palette,
     history: &History,
     name: &str,
+    diameter: f32,
     max: f64,
     value: fn(&Point) -> Option<f64>,
 ) -> El {
     chart(
         p,
         name,
-        trace(history, Color::srgb(p.accent), 2., max, value),
+        trace(history, Color::srgb(p.accent), diameter, max, value),
     )
 }
 
@@ -78,7 +79,7 @@ fn meter_line(p: &Palette, usage: Option<f32>) -> El {
     row().w_full().h(19.0).center_y().child(meter(p, usage))
 }
 
-fn panel(p: &Palette, name: &str, width: f32, usage: Option<Option<f32>>) -> El {
+fn panel(p: &Palette, name: &str, width: f32, growth: f32, usage: Option<Option<f32>>) -> El {
     let mut heading = row()
         .w_full()
         .h(24.0)
@@ -93,7 +94,7 @@ fn panel(p: &Palette, name: &str, width: f32, usage: Option<Option<f32>>) -> El 
     }
     col()
         .min_w(width)
-        .grow(1.0)
+        .grow(growth)
         .px(12.0)
         .py(9.0)
         .gap(4.0)
@@ -164,7 +165,7 @@ fn core_cell(
     history: Option<&History>,
 ) -> El {
     let plot = if let Some(history) = history {
-        let dots = trace(history, Color::srgb(p.accent), 1.35, 100., |pt| {
+        let dots = trace(history, Color::srgb(p.accent), 1.8, 100., |pt| {
             pt.cores.get(index).copied().flatten().map(f64::from)
         });
         rune::canvas(dots)
@@ -312,6 +313,7 @@ fn system_panel(
         p,
         "System & Network",
         if detailed { 252.0 } else { 196.0 },
+        1.0,
         None,
     )
     .label(description)
@@ -366,9 +368,9 @@ fn gpu_panel(
     } else {
         160.0
     };
-    let card = panel(p, "GPU", min_width, Some(gpu.usage))
+    let card = panel(p, "GPU", min_width, 1.0, Some(gpu.usage))
         .key("summary-GPU")
-        .child(trend(p, history, "GPU utilization", 100., |pt| {
+        .child(trend(p, history, "GPU utilization", 2., 100., |pt| {
             pt.gpu_percent.map(f64::from)
         }));
     if !detailed {
@@ -410,7 +412,7 @@ fn gpu_chart(p: &Palette, history: &History, tall: bool, empty: bool) -> El {
             .child(small("0%", p.muted));
         chart = chart.gap(10.).child(scale);
     }
-    let line = trend(p, history, "GPU utilization, 0–100%", 100., |pt| {
+    let line = trend(p, history, "GPU utilization, 0–100%", 2., 100., |pt| {
         pt.gpu_percent.map(f64::from)
     });
     chart.child(line.h_full().shrink().min_w(0.))
@@ -493,9 +495,9 @@ pub(super) fn summary(
     }
     let detailed = width >= 1040.0 && height >= 510.0;
     let [cpu_name, memory_name, storage_name] = METRICS;
-    let card = |name, width, usage| {
+    let card = |name, width, growth, usage| {
         let active = selected == name;
-        let mut el = panel(p, name, width, usage);
+        let mut el = panel(p, name, width, growth, usage);
         if active {
             el = el.border(2.0, Color::srgb(p.selection_edge));
         }
@@ -505,15 +507,15 @@ pub(super) fn summary(
     let ram = (capture.total > 0).then(|| capture.used as f32 * 100.0 / capture.total as f32);
     let stacked = width < 700.0;
     let system = system_panel(p, info, stacked, detailed, history);
-    let cpu_width = if width >= 1140. { 264. } else { 240. };
-    let cpu = card(cpu_name, cpu_width, Some(capture.cpu)).child(trend(
+    let cpu = card(cpu_name, 240.0, 4.0, Some(capture.cpu)).child(trend(
         p,
         history,
         "CPU utilization",
+        3.6,
         100.,
         |pt| pt.cpu_percent.map(f64::from),
     ));
-    let mut memory_panel = card(memory_name, 160.0, Some(ram));
+    let mut memory_panel = card(memory_name, 160.0, 1.0, Some(ram));
     let strip = row().w_full().px(16.0).pt(10.0).gap(8.0);
     let gpu = gpu_panel(p, info, detailed, width, history);
     if !detailed {
@@ -540,20 +542,21 @@ pub(super) fn summary(
     }
     let plots = (!state.core_meters).then_some(history);
     let cpu = col()
-        .min_w(cpu_width)
-        .grow(1.)
+        .min_w(240.)
+        .grow(4.)
         .child(cpu.w_full().child(core_grid(p, info, plots)))
         .child(core_switch(p, state.core_meters).pin(Some(55.), Some(9.), None, None));
     let storage_pct = info
         .storage
         .map(|(total, free)| (total - free) as f32 * 100.0 / total as f32);
-    let mut storage = card(storage_name, 160.0, Some(storage_pct));
+    let mut storage = card(storage_name, 160.0, 1.0, Some(storage_pct));
     memory_panel = capacity(
         p,
         memory_panel.child(trend(
             p,
             history,
             "Used physical memory",
+            2.,
             capture.total as f64,
             |pt| Some(pt.used_bytes as f64),
         )),
