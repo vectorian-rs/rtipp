@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="398" viewBox="0 0 920 398" role="img" aria-labelledby="title desc">
+  <title id="title">rtipp · Which data can reach the screen?</title>
+  <desc id="desc">The native macOS sampler can read local system counters. A browser viewer can read an explicitly opened snapshot. Browser scripts cannot enumerate all operating system processes, even with WebGPU.</desc>
+  <style>
+    text { font:16px Menlo,monospace; fill:#e2e6f3 }
+    .title { font-size:22px; font-weight:bold } .note { font-size:14px; fill:#b8bfd6 }
+    .ok { fill:#83dcba } .blue { fill:#92beff } .warn { fill:#f0a8ad }
+    .line { stroke:#383c50; fill:none } .arrow { stroke:#83dcba; stroke-width:2; fill:none }
+  </style>
+  <rect width="920" height="398" rx="16" fill="#171822"/>
+  <text class="title" x="24" y="36">rtipp</text><text x="111" y="35">Data access</text>
+  <rect x="16" y="56" width="888" height="320" rx="10" fill="#1e202c"/>
+  <path fill="#252836" d="M16 98V66q0-10 10-10h868q10 0 10 10v32Z"/>
+  <path fill="#222431" d="M16 190h888v93H16z"/>
+  <path class="line" d="M16 98h888M16 190h888M16 283h888"/>
+  <g class="note"><text class="note" x="36" y="82">DATA SOURCE</text><text class="note" x="360" y="82">ACCESS PATH</text><text class="note" x="666" y="82">ON SCREEN</text></g>
+  <text x="36" y="137">Local Mac processes</text><text class="note" x="36" y="162">OS counters</text>
+  <text x="360" y="137">Native sampler</text><text class="note" x="360" y="162">macOS APIs</text>
+  <text class="ok" x="666" y="137">Live monitor</text><text class="note" x="666" y="162">Current rtipp</text>
+  <text x="36" y="229">Snapshot or demo</text><text class="note" x="36" y="254">User-selected file</text>
+  <text x="360" y="229">Browser viewer</text><text class="note" x="360" y="254">Local parsing</text>
+  <text class="blue" x="666" y="229">Offline analysis</text><text class="note" x="666" y="254">Possible web version</text>
+  <text x="36" y="322">Local PC processes</text><text class="note" x="36" y="347">Windows or Linux</text>
+  <text x="360" y="322">Ordinary web page</text><text class="note" x="360" y="347">No system process API</text>
+  <text class="warn" x="666" y="322">No live list</text><text class="note" x="666" y="347">WebGPU draws only</text>
+  <path class="arrow" d="M274 144h52m-7-6 7 6-7 6M585 144h50m-7-6 7 6-7 6M274 236h52m-7-6 7 6-7 6M585 236h50m-7-6 7 6-7 6"/>
+  <path stroke="#f0a8ad" stroke-width="2" fill="none" d="M274 329h17m18 0h17m-33-7 14 14m0-14-14 14M585 329h50" stroke-dasharray="none"/>
+</svg>

@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="500" viewBox="0 0 920 500" role="img" aria-labelledby="title desc">
+  <title id="title">rtipp · Two ways to draw a frame</title>
+  <desc id="desc">Native Rune sends draw commands and precompiled shader functions to Metal. In a possible browser build, Rune sends commands and WGSL shader source to WebGPU. The browser translates the work for the local graphics backend.</desc>
+  <style>
+    text { font: 16px Menlo,monospace; fill:#e2e6f3; text-anchor:middle }
+    .title { font-size:22px; font-weight:bold; text-anchor:start }
+    .note { font-size:14px; fill:#b8bfd6 }
+    .left { text-anchor:start } .blue { fill:#92beff } .green { fill:#83dcba } .purple { fill:#e1b4ff }
+    .panel { fill:#1e202c; stroke:#383c50 } .box { fill:#292c3b; stroke:#383c50 }
+  </style>
+  <defs>
+    <g id="join" fill="none" stroke-width="2">
+      <path stroke="#92beff" d="M-100 0v30m-5-6 5 6 5-6"/>
+      <path stroke="#e1b4ff" d="M100 0v30m-5-6 5 6 5-6"/>
+    </g>
+    <path id="down" fill="none" stroke="#b8bfd6" stroke-width="2" d="M0 0v29m-5-6 5 6 5-6"/>
+  </defs>
+  <rect width="920" height="500" rx="16" fill="#171822"/>
+  <text class="title" x="24" y="36">rtipp</text><text class="left" x="111" y="35">Rendering paths</text>
+  <g fill="#79d9ff"><circle cx="817" cy="30" r="3"/><circle cx="830" cy="24" r="3"/><circle cx="843" cy="29" r="3"/><circle cx="856" cy="17" r="3"/><circle cx="869" cy="25" r="3"/><circle cx="882" cy="20" r="3"/></g>
+  <rect class="panel" x="16" y="55" width="436" height="426" rx="10"/>
+  <rect class="panel" x="468" y="55" width="436" height="426" rx="10"/>
+  <text class="green" x="234" y="88">macOS · current build</text>
+  <text class="blue" x="686" y="88">Browser · possible build</text>
+  <g class="box">
+    <rect x="39" y="110" width="190" height="82" rx="7"/><rect x="239" y="110" width="190" height="82" rx="7"/>
+    <rect x="491" y="110" width="190" height="82" rx="7"/><rect x="691" y="110" width="190" height="82" rx="7"/>
+  </g>
+  <text class="blue" x="134" y="142">Rust + Rune</text><text class="note" x="134" y="168">Draw commands</text>
+  <text class="purple" x="334" y="142">.metallib</text><text class="note" x="334" y="168">Built-in shaders</text>
+  <text class="blue" x="586" y="142">Rune + Wasm</text><text class="note" x="586" y="168">Draw commands</text>
+  <text class="purple" x="786" y="142">WGSL</text><text class="note" x="786" y="168">Shader source</text>
+  <use href="#join" x="234" y="192"/><use href="#join" x="686" y="192"/>
+  <rect x="39" y="225" width="390" height="82" rx="7" fill="#303f5c"/>
+  <rect x="491" y="225" width="390" height="82" rx="7" fill="#303f5c"/>
+  <text x="234" y="257">Native Metal API</text><text class="note" x="234" y="283">Rune builds the render pipeline</text>
+  <text x="686" y="257">Browser WebGPU API</text><text class="note" x="686" y="283">Browser validates and translates</text>
+  <use href="#down" x="234" y="307"/><use href="#down" x="686" y="307"/>
+  <rect class="box" x="39" y="340" width="390" height="76" rx="7"/><rect class="box" x="491" y="340" width="390" height="76" rx="7"/>
+  <text x="234" y="370">Apple Silicon GPU</text><text class="note" x="234" y="396">Native window</text>
+  <text x="686" y="370">Local GPU via browser backend</text><text class="note" x="686" y="396">e.g. Metal, Direct3D 12 or Vulkan</text>
+  <text class="note" x="234" y="455">No runtime WGSL compiler in rtipp</text>
+  <text class="note" x="686" y="455">No platform-specific app installer</text>
+</svg>
