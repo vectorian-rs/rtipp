@@ -234,6 +234,7 @@ impl State {
 }
 
 fn setup(s: &mut State, wake: rune::Waker) {
+    s.fps.set_waker(wake.clone());
     let (tx, rx) = mpsc::channel();
     s.control = Some(tx);
     let latest = s.latest.clone();

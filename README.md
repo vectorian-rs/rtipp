@@ -25,7 +25,7 @@ Click **rtipp** in the title bar to open the [GitHub repository](https://github.
 
 Use **↑/↓** in the table to change selection. **Esc** clears search and returns to the table; press it again to close details. **⌘+** and **⌘−** change text size, **⌘0** resets it, and **⌘Q** quits.
 
-On wider windows, **FPS** beside the status shows how many frames rtipp presented per second during motion, averaged over about half a second. It returns to **— FPS** at rest. It measures the window, not the display refresh setting or the rate of system sampling.
+On wider windows, **FPS** beside the status shows how many frames rtipp presented per second during motion, starting after four frame intervals and updating about every quarter second. It returns to **— FPS** two seconds after the last reading. It measures the window, not the display refresh setting or the rate of system sampling.
 
 Click **3s ↻** in the title bar to cycle through **3, 5, and 10 seconds**. You can change the interval while paused without resuming. It resets to 3 seconds on launch.
 
@@ -36,7 +36,7 @@ Selection uses a theme-specific highlight (pastel yellow in Paper). Overview met
 ## Read the numbers
 
 - **CPU:** In a process row, 100% means one logical core. A process using two cores fully can show 200%. The summary measures the whole Mac, where 100% means all cores are busy.
-- **Memory:** Each row shows resident memory (RSS), the process's pages currently in RAM. Shared pages can appear in more than one process, so adding the rows won't give you total system usage.
+- **Memory:** The summary bar shows used RAM as a share of total physical memory. Each row shows resident memory (RSS), the process's pages currently in RAM. Shared pages can appear in more than one process, so adding the rows won't give you total system usage.
 - **`—` means unavailable**, not zero. CPU usage is calculated from the change in CPU time between two samples, so a new process needs a second reading.
 
 ## How rtipp works
