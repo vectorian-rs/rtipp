@@ -12,7 +12,7 @@ Choose **CPU**, **Memory** or **Storage** next to the title or click the matchin
 
 **GPU** and **System & Network** are read-only summaries. Network rates and GPU utilization are system-wide, not per-process.
 
-Each dot represents one reading from the last two minutes. In detailed layouts, the CPU card defaults to **History** per core. Choose **Meters** to see current usage instead. Blue **P** labels identify performance cores and green **E** labels identify efficiency cores. Hover for the logical CPU number, cluster and usage. Neutral **C** labels mean the mapping was unavailable.
+The CPU and GPU bars show current utilization. Each dot in the per-core CPU and Network charts represents one reading from the last two minutes. In detailed layouts, the CPU card defaults to **History** per core. Choose **Meters** to see current usage instead. Blue **P** labels identify performance cores and green **E** labels identify efficiency cores. Hover for the logical CPU number, cluster and usage. Neutral **C** labels mean the mapping was unavailable.
 
 Network dots share a scale: blue ↓ Receive above, purple ↑ Send below, separated by a small gap. Pause freezes the charts along with the table.
 

@@ -21,20 +21,6 @@ fn trace(
     shape
 }
 
-fn trend(
-    p: &Palette,
-    history: &History,
-    name: &str,
-    diameter: f32,
-    value: fn(&Point) -> Option<f32>,
-) -> El {
-    chart(
-        p,
-        name,
-        trace(history, Color::srgb(p.accent), diameter, value),
-    )
-}
-
 fn chart(p: &Palette, name: &str, dots: rune::Shape) -> El {
     let description = format!("{name}, last 2 minutes");
     rune::canvas(dots)
@@ -374,13 +360,7 @@ fn system_panel(
     panel.child(stat(p, "Uptime", uptime)).child(load)
 }
 
-fn gpu_panel(
-    p: &Palette,
-    info: &crate::sample::Overview,
-    detailed: bool,
-    width: f32,
-    history: &History,
-) -> El {
+fn gpu_panel(p: &Palette, info: &crate::sample::Overview, detailed: bool, width: f32) -> El {
     let gpu = &info.gpu;
     let wide = width >= 1080.0;
     let min_width = if !detailed {
@@ -392,9 +372,7 @@ fn gpu_panel(
     };
     let card = panel(p, "GPU", min_width, 1.0, Some(gpu.usage))
         .key("summary-GPU")
-        .child(trend(p, history, "GPU utilization", 2., |pt| {
-            pt.gpu_percent
-        }));
+        .child(meter_line(p, gpu.usage));
     if !detailed {
         return card;
     }
@@ -419,9 +397,9 @@ fn gpu_panel(
 }
 
 fn gpu_chart(p: &Palette, history: &History, tall: bool, empty: bool) -> El {
-    let mut chart = row().w_full().h(if tall { 100. } else { 38. });
+    let mut plot = row().w_full().h(if tall { 100. } else { 38. });
     if empty {
-        return chart
+        return plot
             .center()
             .child(small("No GPU utilization samples", p.muted));
     }
@@ -432,12 +410,11 @@ fn gpu_chart(p: &Palette, history: &History, tall: bool, empty: bool) -> El {
             .child(small("100%", p.muted))
             .child(small("50%", p.muted))
             .child(small("0%", p.muted));
-        chart = chart.gap(10.).child(scale);
+        plot = plot.gap(10.).child(scale);
     }
-    let line = trend(p, history, "GPU utilization, 0–100%", 2., |pt| {
-        pt.gpu_percent
-    });
-    chart.child(line.h_full().shrink().min_w(0.))
+    let dots = trace(history, Color::srgb(p.accent), 2., |pt| pt.gpu_percent);
+    let line = chart(p, "GPU utilization, 0–100%", dots);
+    plot.child(line.h_full().shrink().min_w(0.))
 }
 
 fn gpu_view(p: &Palette, info: &crate::sample::Overview, history: &History, height: f32) -> El {
@@ -529,16 +506,10 @@ pub(super) fn summary(
     let ram = (capture.total > 0).then(|| capture.used as f32 * 100.0 / capture.total as f32);
     let stacked = width < 720.0;
     let system = system_panel(p, info, stacked, detailed, history);
-    let cpu = card(cpu_name, 240.0, 4.0, Some(capture.cpu)).child(trend(
-        p,
-        history,
-        "CPU utilization",
-        3.6,
-        |pt| pt.cpu_percent,
-    ));
+    let cpu = card(cpu_name, 240.0, 4.0, Some(capture.cpu)).child(meter_line(p, capture.cpu));
     let mut memory_panel = card(memory_name, 160.0, 1.0, Some(ram));
     let strip = row().w_full().px(16.0).pt(10.0).gap(8.0);
-    let gpu = gpu_panel(p, info, detailed, width, history);
+    let gpu = gpu_panel(p, info, detailed, width);
     if !detailed {
         let cpu = cpu.min_w(130.0);
         let memory = memory_panel.min_w(210.0).child(stat(

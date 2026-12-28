@@ -10,7 +10,7 @@ fn network_rates_use_binary_units() {
 #[test]
 fn dots_use_elapsed_time_and_skip_missing_samples() {
     let mut history = History::default();
-    let draw = |h: &History| trace(h, Color::WHITE, 2., |pt| pt.cpu_percent);
+    let draw = |h: &History| trace(h, Color::WHITE, 1.8, |pt| pt.cores[0]);
     assert!(draw(&history).ops.is_empty());
     let start = std::time::Instant::now();
     for (sec, cpu, gap) in [
@@ -25,8 +25,7 @@ fn dots_use_elapsed_time_and_skip_missing_samples() {
             sampled: start + std::time::Duration::from_secs(sec),
             at: UNIX_EPOCH,
             gap_before: gap,
-            cpu_percent: cpu,
-            cores: Box::default(),
+            cores: Box::new([cpu]),
             gpu_percent: None,
             rx_tx_bytes_per_sec: None,
         });
@@ -165,10 +164,10 @@ fn core_charts_and_switch_fit_the_detailed_card() {
 #[test]
 fn history_layout() {
     for (width, height, font, count, theme) in [
-        (1160., 740., 15, 3, Theme::Midnight),
-        (1040., 510., 15, 3, Theme::Wheat),
-        (720., 360., 15, 2, Theme::Paper),
-        (720., 520., 20, 2, Theme::Graphite),
+        (1160., 740., 15, 1, Theme::Midnight),
+        (1040., 510., 15, 1, Theme::Wheat),
+        (720., 360., 15, 0, Theme::Paper),
+        (720., 520., 20, 0, Theme::Graphite),
         (720., 360., 20, 0, Theme::Midnight),
     ] {
         let mut s = State::new();
@@ -190,7 +189,7 @@ fn history_layout() {
         capture.overview.gpu.usage = Some(25.);
         let start = std::time::Instant::now();
         for sec in (0..=120).step_by(3) {
-            capture.cpu = Some(if sec == 30 || (60..90).contains(&sec) {
+            capture.overview.cores[0] = Some(if sec == 30 || (60..90).contains(&sec) {
                 95.
             } else {
                 50.
@@ -210,7 +209,7 @@ fn history_layout() {
             elements
                 .iter()
                 .any(|e| e.key.as_deref() == Some("cores-History")),
-            count == 3
+            count == 1
         );
         let graphs = elements.iter().filter(|e| {
             e.label
@@ -219,6 +218,7 @@ fn history_layout() {
         });
         assert_eq!(graphs.clone().count(), count, "{width}x{height}");
         for graph in graphs {
+            assert!(graph.label.as_deref().unwrap().starts_with("Receive above"));
             let [x, y, w, h] = graph.rect;
             assert!(
                 w >= 80. && x + w <= width * 15. / font as f32 && y + h <= 240.,

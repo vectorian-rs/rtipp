@@ -11,7 +11,6 @@ pub struct Point {
     pub sampled: Instant,
     pub at: SystemTime,
     pub gap_before: bool,
-    pub cpu_percent: Option<f32>,
     pub cores: Box<[Option<f32>]>,
     pub gpu_percent: Option<f32>,
     pub rx_tx_bytes_per_sec: Option<(f64, f64)>,
@@ -23,7 +22,6 @@ impl Point {
             sampled,
             at: c.at,
             gap_before,
-            cpu_percent: c.cpu,
             cores: c.overview.cores.as_slice().into(),
             gpu_percent: c.overview.gpu.usage,
             rx_tx_bytes_per_sec: c.overview.rates,
@@ -86,7 +84,6 @@ mod tests {
         let start = end - Duration::from_millis(17500);
         let mut spike = capture();
         spike.at += Duration::from_secs(8);
-        spike.cpu = Some(99.5);
         spike.overview.cores = vec![None, Some(99.5)];
         spike.overview.gpu.usage = Some(0.0);
         spike.overview.rates = Some((0.0, 321.5));
@@ -100,7 +97,6 @@ mod tests {
         let points = &s.history.points;
         assert_eq!(points.len(), 3);
         assert_eq!(points[0].sampled, start);
-        assert_eq!(points[0].cpu_percent, None);
         assert_eq!(points[0].gpu_percent, None);
         assert_eq!(points[0].rx_tx_bytes_per_sec, None);
         assert_eq!(
@@ -109,7 +105,6 @@ mod tests {
                 sampled: start + Duration::from_millis(7500),
                 at: SystemTime::UNIX_EPOCH + Duration::from_secs(8),
                 gap_before: false,
-                cpu_percent: Some(99.5),
                 cores: Box::new([None, Some(99.5)]),
                 gpu_percent: Some(0.0),
                 rx_tx_bytes_per_sec: Some((0.0, 321.5)),
