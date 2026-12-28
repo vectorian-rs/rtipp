@@ -381,7 +381,7 @@ pub(super) fn details(p: &Palette, s: &State, r: &Row, width: f32, height: f32) 
         .and_then(|p| p.rsplit('/').next())
         .filter(|file| file.starts_with(&r.name) && matches!(r.name.len(), 15 | 16 | 31 | 32))
         .unwrap_or(&r.name);
-    let mut actions = row().gap(8.0);
+    let mut actions = row().gap(8.0).center_y();
     if let Some(start) = r.start {
         let id = (r.pid, start);
         actions = actions.child(
@@ -419,17 +419,13 @@ pub(super) fn details(p: &Palette, s: &State, r: &Row, width: f32, height: f32) 
     let compact = width < 816.0;
     let title = label(name, p.text).wrap_anywhere().selectable(true);
     let heading = if compact {
-        col()
-            .w_full()
-            .gap(4.0)
-            .child(title.w_full())
-            .child(row().w_full().justify_end().child(actions))
+        col().w_full().gap(4.0).child(title.w_full()).child(actions)
     } else {
         row()
             .w_full()
             .gap(16.0)
             .center_y()
-            .child(title.grow(1.0).shrink())
+            .child(title.shrink().min_w(0.0))
             .child(actions)
     };
     col()
@@ -450,10 +446,18 @@ pub(super) fn details(p: &Palette, s: &State, r: &Row, width: f32, height: f32) 
                 .child(heading)
                 .child(fields(p, r, width, compact))
                 .child(
-                    small(path.unwrap_or("Executable path unavailable"), p.secondary)
+                    row()
                         .w_full()
-                        .wrap_anywhere()
-                        .selectable(true),
+                        .gap(10.)
+                        .child(small("Full path", p.muted))
+                        .child(
+                            small(path.unwrap_or("Unavailable"), p.secondary)
+                                .grow(1.)
+                                .shrink()
+                                .min_w(0.)
+                                .wrap_anywhere()
+                                .selectable(true),
+                        ),
                 ),
         )
 }

@@ -323,7 +323,7 @@ fn main() {
     let mut presented = state.fps.counter();
     AppSpec {
         setup: Some(setup),
-        poll: Some(|s, _, tx| s.poll() | s.fps.poll(Instant::now(), tx)),
+        poll: Some(|s, _, _| s.poll() | s.fps.poll()),
         families: (".SF NS", "ui-monospace"),
         on_key: Some(view::shortcut),
         min_size: Some((720.0, 360.0)),

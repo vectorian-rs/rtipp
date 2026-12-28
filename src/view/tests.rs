@@ -607,6 +607,43 @@ fn search_literal_name_or_exact_pid() {
 }
 
 #[test]
+fn selection_groups_actions_and_labels_the_path() {
+    for (width, font) in [(1160., 15), (1040., 15), (720., 15), (720., 20)] {
+        let mut s = state();
+        s.font_size = font;
+        s.select(Some((322, Some(123))));
+        s.paths.insert((322, 123), "/Example/Café".into());
+        let c = s.capture.as_mut().unwrap();
+        c.cpu = Some(100.);
+        c.overview.gpu.usage = Some(100.);
+        let mut rt = rune::Runtime::new(s, window, (width, 740.), rune::Env::new(true, 1.));
+        rt.frame(0.);
+        let elements = rt.elements();
+        let rect = |name| {
+            elements
+                .iter()
+                .rev()
+                .find(|e| e.text.as_deref() == Some(name))
+                .unwrap()
+                .rect
+        };
+        let [x, y, w, _] = rect("Café");
+        let [pin, top, ..] = rect("Pin to top");
+        if width >= 816. {
+            assert!((top - y).abs() < 1. && (pin - x - w).abs() < 30.);
+        } else {
+            assert!(top > y && pin - x < 12.);
+        }
+        let [left, row, label, _] = rect("Full path");
+        let [path, baseline, ..] = rect("/Example/Café");
+        assert_eq!((left, row), (x, baseline));
+        assert!(path > left + label);
+        let [gpu, _, title, _] = rect("GPU");
+        assert!(gpu + title + 4. <= rect("100.0%")[0]);
+    }
+}
+
+#[test]
 fn path_follows_selection_not_late_replies() {
     let mut s = state();
     s.select(Some((322, Some(123))));

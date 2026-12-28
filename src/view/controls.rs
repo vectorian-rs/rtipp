@@ -104,7 +104,7 @@ pub(super) fn titlebar(p: &Palette, s: &State, inset: f32, width: f32) -> El {
                 .w(57.)
                 .font(TextStyle::new(12., 450.).features("'tnum' 1"))
                 .color(Color::srgb(p.muted))
-                .help("Frames presented per second during motion"),
+                .help("Last measured frames per second during motion"),
         );
     }
     bar.child(row().w(7.0).h(7.0).radius(3.5).fill(Color::srgb(color)))

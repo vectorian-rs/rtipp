@@ -77,13 +77,37 @@ fn meter_line(p: &Palette, usage: Option<f32>) -> El {
     row().w_full().h(19.0).center_y().child(meter(p, usage))
 }
 
+fn heading(p: &Palette, name: &str) -> El {
+    let path = match name {
+        "CPU" => {
+            "M4 4H16V16H4Z M8 8H12V12H8Z M7 2V4 M13 2V4 M7 16V18 M13 16V18 M2 7H4 M2 13H4 M16 7H18 M16 13H18"
+        }
+        "Memory" => "M1 5H19V14H1Z M5 8V11 M10 8V11 M15 8V11 M4 14V16 M8 14V16 M12 14V16 M16 14V16",
+        "Storage" => "M2 11L5 4H15L18 11V16H2Z M2 11H18 M14 13.5H15",
+        "GPU" => "M2 4H18V14H2Z M5 14V17H13V14 M5 9H7L9 6L11 12L13 9H15",
+        "System & Network" => "M8 2H12V6H8Z M10 6V10 M4 14V10H16V14 M2 14H6V18H2Z M14 14H18V18H14Z",
+        _ => return label(name, p.text),
+    };
+    let icon = rune::Shape::new().view_box(20., 20.).stroke_svg(
+        path,
+        1.65,
+        rune::LineCap::Round,
+        Color::srgb(p.secondary),
+    );
+    row()
+        .center_y()
+        .gap(5.)
+        .child(rune::canvas(icon).w(16.).h(16.))
+        .child(label(name, p.text))
+}
+
 fn panel(p: &Palette, name: &str, width: f32, growth: f32, usage: Option<Option<f32>>) -> El {
     let mut heading = row()
         .w_full()
         .h(24.0)
         .center_y()
         .justify_between()
-        .child(label(name, p.text));
+        .child(heading(p, name));
     if let Some(value) = usage {
         heading = heading.child(small(
             percent(value),
@@ -139,7 +163,7 @@ fn core_switch(p: &Palette, meters: bool) -> El {
                 .label(format!("CPU core {name}"))
                 .a11y_selected(active)
                 .focusable(!active)
-                .w(57.)
+                .w(51.)
                 .h_full()
                 .center()
                 .radius(6.)
@@ -303,14 +327,14 @@ fn system_panel(
             .radius(8.0)
             .fill(Color::srgb(p.surface))
             .label(description)
-            .child(small("System & Network", p.text))
+            .child(heading(p, "System & Network"))
             .child(small(format!("↓ {rx}"), p.secondary))
             .child(small(format!("↑ {tx}"), p.secondary));
     }
     let panel = panel(
         p,
         "System & Network",
-        if detailed { 252.0 } else { 196.0 },
+        if detailed { 252.0 } else { 194.0 },
         1.0,
         None,
     )
@@ -360,7 +384,7 @@ fn gpu_panel(
     let gpu = &info.gpu;
     let wide = width >= 1080.0;
     let min_width = if !detailed {
-        116.0
+        130.0
     } else if wide {
         204.0
     } else {
@@ -503,7 +527,7 @@ pub(super) fn summary(
     };
     let info = &capture.overview;
     let ram = (capture.total > 0).then(|| capture.used as f32 * 100.0 / capture.total as f32);
-    let stacked = width < 700.0;
+    let stacked = width < 720.0;
     let system = system_panel(p, info, stacked, detailed, history);
     let cpu = card(cpu_name, 240.0, 4.0, Some(capture.cpu)).child(trend(
         p,
@@ -516,7 +540,7 @@ pub(super) fn summary(
     let strip = row().w_full().px(16.0).pt(10.0).gap(8.0);
     let gpu = gpu_panel(p, info, detailed, width, history);
     if !detailed {
-        let cpu = cpu.min_w(116.0);
+        let cpu = cpu.min_w(130.0);
         let memory = memory_panel.min_w(210.0).child(stat(
             p,
             "Used",
@@ -542,7 +566,7 @@ pub(super) fn summary(
         .min_w(240.)
         .grow(4.)
         .child(cpu.w_full().child(core_grid(p, info, plots)))
-        .child(core_switch(p, state.core_meters).pin(Some(55.), Some(9.), None, None));
+        .child(core_switch(p, state.core_meters).pin(Some(69.), Some(9.), None, None));
     let storage_pct = info
         .storage
         .map(|(total, free)| (total - free) as f32 * 100.0 / total as f32);

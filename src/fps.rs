@@ -4,14 +4,13 @@ use std::time::{Duration, Instant};
 
 #[derive(Default)]
 struct Pending {
-    latest: Cell<Option<(Instant, u32)>>,
+    latest: Cell<Option<u32>>,
     wake: OnceCell<rune::Waker>,
 }
 
 #[derive(Default)]
 pub struct Fps {
     pending: Rc<Pending>,
-    expires: Option<Instant>,
     pub shown: Option<u32>,
 }
 
@@ -45,8 +44,8 @@ impl Fps {
             // Catch short flicks, then average longer windows during sustained scrolling.
             if intervals >= 4 && (first || elapsed >= Duration::from_millis(250)) {
                 first = false;
-                let rate = (f64::from(intervals) / elapsed.as_secs_f64()).round();
-                if pending.latest.replace(Some((now, rate as u32))).is_none()
+                let rate = (f64::from(intervals) / elapsed.as_secs_f64()).round() as u32;
+                if pending.latest.replace(Some(rate)) != Some(rate)
                     && let Some(wake) = pending.wake.get()
                 {
                     wake();
@@ -57,19 +56,9 @@ impl Fps {
         }
     }
 
-    pub fn poll(&mut self, now: Instant, tx: &mut rune::Tx) -> bool {
+    pub fn poll(&mut self) -> bool {
         let previous = self.shown;
-        if let Some((at, rate)) = self.pending.latest.take() {
-            let until = at + Duration::from_secs(2);
-            self.expires = Some(until);
-            if until > now {
-                self.shown = Some(rate);
-                tx.wake_after(until - now);
-            }
-        }
-        if self.expires.is_some_and(|until| now >= until) {
-            self.shown = None;
-        }
+        self.shown = self.pending.latest.get();
         previous != self.shown
     }
 }
@@ -85,15 +74,14 @@ fn short_flick_wakes_the_ui_even_if_input_stops() {
         frame(start + Duration::from_millis(i * 16));
     }
     assert_eq!(rx.try_iter().count(), 1);
-    assert!(fps.poll(start + Duration::from_millis(80), &mut rune::Tx::default()));
+    assert!(fps.poll());
     assert_eq!(fps.shown, Some(63));
 }
 
 #[test]
-fn measured_intervals_expire_without_counting_idle_refreshes() {
+fn last_rate_survives_idle_refreshes() {
     let mut fps = Fps::default();
     let mut frame = fps.counter();
-    let mut tx = rune::Tx::default();
     let start = Instant::now();
     frame(start);
     for hz in [60, 120] {
@@ -102,13 +90,11 @@ fn measured_intervals_expire_without_counting_idle_refreshes() {
             let t = at + Duration::from_secs_f64(i as f64 / hz as f64);
             frame(t);
             frame(t);
-            fps.poll(t, &mut tx);
+            fps.poll();
         }
         assert_eq!(fps.shown, Some(hz as u32));
-        assert!(!fps.poll(at + Duration::from_millis(1500), &mut tx));
-        assert!(fps.poll(at + Duration::from_secs(3), &mut tx));
-        assert_eq!(fps.shown, None);
-        frame(at + Duration::from_secs(3));
-        assert!(!fps.poll(at + Duration::from_secs(3), &mut tx));
+        frame(at + Duration::from_secs(30));
+        assert!(!fps.poll());
+        assert_eq!(fps.shown, Some(hz as u32));
     }
 }

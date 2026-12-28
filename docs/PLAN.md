@@ -107,7 +107,7 @@ These are engineering goals, not physical limits or a release pass. Keep the ori
 | Cold launch | <500 ms to a usable table | Separate cold and repeat launches. A first draw is not a usable table. No need to wait for a CPU delta. |
 | Search | <16 ms on 2,000 invented rows | Time input through order ready for paint. Check visible response separately. Stop optimizing sub-ms filtering unless it causes a measured hitch. |
 | Scrolling | Follow available 60/120 Hz cadence during sustained motion | Nominal budgets 16.67/8.33 ms per frame, not minimum idle FPS. Trace presentations over a refresh; record p95 intervals, longest gap and hitches. Compare identical motion and actual display mode. The in-app average cannot certify smoothness. |
-| Unchanged window | No continuous redraw | Inspect visible, paused and occluded traces after the FPS readout clears. Check energy and wakeups. |
+| Unchanged window | No continuous redraw | Inspect visible, paused and occluded traces once motion stops. Check energy and wakeups. |
 | Accessibility | Complete the acceptance workflow by keyboard and VoiceOver | Verify focus, search editing, tree disclosures, sorting, pause and selection across refreshes. Check zoom, all themes and reduced widths. A faster build cannot compensate for a regression. |
 | Stability | Bounded memory; no sustained growth after warm-up | Compare equal idle windows after 10 min, 1 h and 8 h with a stable workload. Investigate >5 MB retained growth or a continuing upward trend. Repeat after scroll/search/resize. Check heap, RSS and footprint separately before diagnosing a leak. |
 
