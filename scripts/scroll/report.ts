@@ -73,7 +73,8 @@ export function report(trace: string, mode: string) {
   const refreshes = frames.filter(refresh);
   assert(mounts.length, "No virtual rows mounted");
   return { mode, fps: frames.length / 6, movedPerSec: moved / 6, skipped, intervalsMs: stats(intervals),
-    drawEndToPresentMs: stats(drawToPresent), over25ms: intervals.filter(ms => ms > 25.001).length, updatesUs: updates,
+    drawEndToPresentMs: stats(drawToPresent), updatesUs: updates,
+    over25ms: intervals.filter(ms => ms > 25.001).length, over33ms: intervals.filter(ms => ms > 33).length,
     counts, labels, refreshes: refreshes.length, refreshStagesMs: refreshes.length ? stagesMs(refreshes) : null,
     rowBuilds: frames.reduce((sum, f) => sum + f[3], 0), mounts: mounts.length,
     stagesMs: stagesMs(frames), mountStagesMs: stagesMs(mounts) };

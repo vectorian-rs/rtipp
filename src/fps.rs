@@ -25,6 +25,7 @@ impl Fps {
         let label = self.label.clone();
         let mut frames = VecDeque::<Instant>::with_capacity(32);
         let mut published = None;
+        let mut sparse_since = None;
         move |now| {
             if let Some(&last) = frames.back() {
                 if now <= last {
@@ -33,22 +34,28 @@ impl Fps {
                 if now - last > Duration::from_millis(250) {
                     frames.clear();
                     published = None;
+                    sparse_since = None;
                 }
             }
             frames.push_back(now);
             let window = Duration::from_millis(200);
-            // Wait one more frame if the first interval could include idle time.
-            if frames.len() == 5 && now - frames[0] > window {
-                return;
-            }
-            // Keep at least four intervals so slow sustained motion is still measured.
+            // Keep four intervals even when rendering is too slow to fit them in one window.
             while frames.len() > 5 && now - frames[0] > window {
                 frames.pop_front();
             }
             if frames.len() < 5 {
                 return;
             }
-            let rate = ((frames.len() - 1) as f64 / (now - frames[0]).as_secs_f64()).round() as u32;
+            let span = now - frames[0];
+            // One sparse window can straddle idle. Confirm slow cadence for another window.
+            if span > window {
+                if now - *sparse_since.get_or_insert(now) < window {
+                    return;
+                }
+            } else if sparse_since.take().is_some() {
+                published = None;
+            }
+            let rate = ((frames.len() - 1) as f64 / span.as_secs_f64()).round() as u32;
             // Retain the final window even if the gesture ends between label updates.
             latest.set(Some((now, rate)));
             if published.is_none_or(|at| now - at >= Duration::from_millis(100)) {
@@ -111,16 +118,29 @@ fn a_refresh_before_a_short_scroll_does_not_stick_in_the_final_rate() {
 }
 
 #[test]
+fn idle_gap_between_bursts_never_publishes_a_gesture_average() {
+    let fps = Fps::default();
+    let mut frame = fps.counter();
+    let start = Instant::now();
+    for ms in [0, 8, 16, 24, 32, 240, 256, 272, 288] {
+        frame(start + Duration::from_millis(ms));
+    }
+    assert_eq!(&*fps.label.get(), "125 FPS");
+    frame(start + Duration::from_millis(304));
+    assert_eq!(&*fps.label.get(), "63 FPS");
+}
+
+#[test]
 fn slow_frames_count_but_do_not_stick_after_recovery() {
     let fps = Fps::default();
     let mut frame = fps.counter();
     let start = Instant::now();
-    for i in 0..=6 {
+    for i in 0..=7 {
         frame(start + Duration::from_millis(i * 80));
     }
     assert_eq!(&*fps.label.get(), "13 FPS");
     for i in 1..=15 {
-        frame(start + Duration::from_millis(480 + i * 16));
+        frame(start + Duration::from_millis(560 + i * 16));
     }
     assert_eq!(&*fps.label.get(), "63 FPS");
 }

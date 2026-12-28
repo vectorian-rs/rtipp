@@ -26,6 +26,11 @@ description = "Compare foreground scrolling, row mounts, sampling and FPS update
 env = { MACOSX_DEPLOYMENT_TARGET = "15.0" }
 run = "bun scripts/scroll/run.ts"
 
+[tasks."scroll:work"]
+description = "Compare fixed Rune scroll and refresh work using thread CPU time and operation counts"
+env = { MACOSX_DEPLOYMENT_TARGET = "15.0" }
+run = "bun scripts/scroll/build.ts"
+
 [tasks.memory]
 description = "Compare native AppKit, Metal, Rune and rtipp memory on an unlocked Mac"
 env = { MACOSX_DEPLOYMENT_TARGET = "15.0" }

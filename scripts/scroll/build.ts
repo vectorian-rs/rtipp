@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { copyFileSync, cpSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
 
 // Keep all diagnostic hooks (including forced redraws) out of the shipped application.
 export function build(dir: string) {
   cpSync("src", `${dir}/src`, { recursive: true });
   copyFileSync("scripts/scroll/probe.rs", `${dir}/src/probe.rs`);
+  copyFileSync("scripts/scroll/work.rs", `${dir}/src/work.rs`);
   copyFileSync("Cargo.lock", `${dir}/Cargo.lock`);
   // Cargo can reuse an earlier copy's dep-info when both crates share a target directory.
   const name = `rtipp-${basename(dir)}`;
@@ -21,7 +22,8 @@ export function build(dir: string) {
     writeFileSync(path, source);
   }
   instrument("main", [
-    ["mod fps;", "mod fps;\nmod probe;"],
+    ["mod fps;", "mod fps;\nmod probe;\nmod work;"],
+    ["fn main() {", 'fn main() { if std::env::args().nth(2).as_deref() == Some("work") { return work::run(); }'],
     ["    AppSpec {", "    probe::observe(AppSpec {"],
     ["    .run();", "    ).run();"],
     ["            s.poll()", "            probe::poll(s, tx)"],
@@ -43,4 +45,14 @@ export function build(dir: string) {
   const bin = `${dir}/rtipp-scroll`;
   copyFileSync(`target/${target}/release/${name}`, bin);
   return bin;
+}
+
+if (import.meta.main) {
+  mkdirSync("target", { recursive: true });
+  const bin = build(mkdtempSync("target/scroll-"));
+  console.log(bin);
+  for (const mode of ["baseline", "live", "live", "baseline", "baseline", "live"]) {
+    console.log(mode);
+    assert(Bun.spawnSync([bin, mode, "work"], { stdout: "inherit", stderr: "inherit" }).success);
+  }
 }

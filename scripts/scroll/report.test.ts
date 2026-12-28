@@ -26,6 +26,11 @@ test("separate ordinary row mounts from refreshes and check each sampling mode",
   }
 });
 
+test("count a missed 33 ms target even when the average stays high", () => {
+  const r = report(trace("live").replace("present 1 5517667\n", ""), "live");
+  expect(r.over33ms).toBe(1);
+});
+
 test("exclude lost focus, stationary viewports, incomplete windows and mislabeled cases", () => {
   const live = trace("live");
   expect(() => report(`${live}\nfocus 7500000 0`, "live")).toThrow(/foreground/);

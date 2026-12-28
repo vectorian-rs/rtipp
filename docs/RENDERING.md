@@ -75,6 +75,26 @@ The runner checks power, lock, other builds, main display scale and maximum Hz a
 
 The pinned [implementation](https://github.com/anomalyco/rune/blob/fdd556d06cf154b9c5667f1b04d272b6dcada424/crates/rune-el/src/el/virtual_list.rs#L340-L358) uses 0.75 viewport per side with a 0.35 edge, despite older builder prose. The candidate uses 0.5 and 0.1: same nominal 0.4 travel between refills, less margin on fast reversals. In the 2,000-row Rune test at 1160×740, the first midpoint jump settled with 32 → 26 mounted process rows and 738 → 630 layout nodes. Cumulative commits after jumps to indices 1000, 1980, 20 and 1000 were 20 → 9. `VirtualFill::Lazy` didn't further reduce those counts and was omitted. These are headless work counts, **not** speed or power results. Check fast reversals, keyboard navigation and VoiceOver on hardware before accepting the smaller margin.
 
+## Fixed work and native cross-check · PR #18
+
+`mise run scroll:work` runs the optimized instrumented copy **without a native window**. Quit other builds first. It alternates defaults (A) and the smaller overscan (B) in AB/BA/AB pairs, with fresh Rune runtimes at 1160×740, 2× and 2,000 invented processes. Start 10,000 pt down the table, warm up for 30 frames, then drive exactly one frame per input. The scroll case sends 360 wheel steps of 8 pt. The other cases apply 32 captures each, changing values in fixed CPU order or rotating that order by 17 positions each time. Input construction is outside the measurement; application, retirement of old data, sorting and Rune frame work are inside it. The fixture checks distance, final order and that commits and row builds occurred.
+
+Use the operation counts first. `CLOCK_THREAD_CPUTIME_ID` measures CPU consumed on the calling thread, not elapsed time waiting for scheduling, the sampler, other threads, Metal or the display. Frequencies, core placement and instrumentation can still change CPU cost. Node counts are end snapshots, not total visits. Neither a fixed simulation step nor the CPU times below are FPS.
+
+| Fixed workload | Row builds A → B | Commits A → B | Final layout nodes A → B | Median total thread ms A → B (range) |
+| --- | ---: | ---: | ---: | ---: |
+| 2,880 pt scroll | 80 → 80 | 80 → 80 | 650 → 542 | 175.3 (175.2–183.8) → 155.2 (154.3–155.5) |
+| Values only | 1,024 → 832 | 32 → 32 | 740 → 632 | 90.2 (89.5–93.2) → 85.6 (83.1–86.3) |
+| Reordered | 1,152 → 1,024 | 32 → 32 | 812 → 740 | 148.3 (147.0–148.9) → 140.7 (140.1–145.5) |
+
+First three pairs on M1 Max, macOS 15.7.7. A second three pairs with stricter workload assertions repeated the counts; median total thread ms were 177.9 → 155.5, 89.9 → 84.4 and 146.4 → 142.7 respectively. The smaller buffer reduced work per refresh, not the number of refresh commits. Reordering remained more expensive than changing values. No additional application thread, row cache, delayed adoption or change in sampler cadence is justified by these data.
+
+### What the user can see
+
+- [15 foreground launches](https://github.com/vectorian-rs/rtipp/pull/18#issuecomment-8148917430) at `8aed42a`, before the FPS change: median presentations/s 104.2 → 105.0, with overlapping ranges. Each setting had one gap >33 ms across its three live windows. Ordinary mount runtime p95 improved, but the median slower refresh runtime per launch went from 12.81 to 19.50 ms (only two updates per launch). Lower fixed-work CPU does **not** establish a smoother refresh or lower power.
+- In a separate trackpad trace, grouping wheel events ≤50 ms apart into bursts lasting ≥500 ms gave five bursts, three with gaps >33 ms. Six such gaps in total, worst 41.67 ms. None of the frames ending these gaps built rows; five changed the vertical offset by at most one point. These included near-stationary input, not six proven visible stalls. Earlier frames and presentation scheduling can also matter. Check the [0.1.0 goals](PLAN.md#working-bounds-and-stopping-rules) with real input, not only the script.
+- Replaying the same 1,778 presentation timestamps through both counters produced five changes to 15–17 FPS before and none after. Three followed ~208 ms gaps. Four intervals spanning more than the rolling window now need another window of sparse presentations before publication. This distinguishes isolated gaps from sustained low cadence without a minimum FPS. It delays slow readings and is still a timestamp heuristic, not gesture detection. A synthetic 80 ms cadence still reports 13 FPS. Replay is not a native verification of the new label.
+
 ## Decision rule
 
 At 120 Hz a nominal interval is 8.33 ms; at 60 Hz it's 16.67 ms. [Apple's roughly 5 ms main-thread guideline](https://developer.apple.com/documentation/xcode/improving-app-responsiveness) is a diagnostic target, not a guarantee. Report p95/p99 and maximum intervals, [hitch time per second](https://developer.apple.com/videos/play/wwdc2020/10077/), and input-to-visible latency, not just average FPS. Use actual expected presentation deadlines when available, not a universal 8.33 ms threshold on an adaptive display.
