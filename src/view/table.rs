@@ -9,6 +9,14 @@ const HEADER_GAP: f32 = 4.0;
 const DIVIDER: f32 = 1.0;
 const CELL_GAP: f32 = 2.0 * HEADER_GAP + DIVIDER;
 
+fn row_key(pid: u32, emit: &mut dyn FnMut(&str)) {
+    use std::io::{Cursor, Write};
+
+    let mut key = Cursor::new([0; 14]); // "pid-" and at most ten decimal digits.
+    write!(key, "pid-{pid}").unwrap();
+    emit(std::str::from_utf8(&key.get_ref()[..key.position() as usize]).unwrap());
+}
+
 pub(super) fn process_list(p: &'static Palette, s: &State, width: f32) -> El {
     let rows = if s.order.is_empty() {
         col().w_full().h(90.0).center().child(label(
@@ -29,10 +37,10 @@ pub(super) fn process_list(p: &'static Palette, s: &State, width: f32) -> El {
             .w_full()
             .growth(GrowthSpec::default())
             .scroll_anchor_off_top()
-            .virtual_rows(
+            .virtual_rows_key_with(
                 s.order.len(),
                 HEIGHT,
-                |s: &State, i| format!("pid-{}", s.at(i).pid).into(),
+                |s: &State, i, emit| row_key(s.at(i).pid, emit),
                 move |s: &State, i| process(p, s, i),
             )
     };
@@ -465,6 +473,15 @@ pub(super) fn details(p: &Palette, s: &State, r: &Row, width: f32, height: f32) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn row_keys_match_scroll_targets() {
+        for pid in [0, 7, 10000, u32::MAX] {
+            let mut key = String::new();
+            row_key(pid, &mut |s| key.push_str(s));
+            assert_eq!(key, format!("pid-{pid}"));
+        }
+    }
 
     #[test]
     fn details_reflow_whole_fields() {
