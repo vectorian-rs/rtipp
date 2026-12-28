@@ -2,6 +2,8 @@
 
 **Keep Rune for the UI, Rust for the measurements and chart definitions, and Rune's built-in Metal shaders for drawing.** A WGSL definition describes GPU work. It does not replace the data model, layout, controls or accessibility tree. No custom GPU code is needed to draw our current charts.
 
+See [Scrolling independently of sampling](RENDERING.md) for the worker/UI handoff, native frame measurements and which rendering techniques are worth testing.
+
 ## Where changes belong
 
 | Responsibility | Existing home | Rule |

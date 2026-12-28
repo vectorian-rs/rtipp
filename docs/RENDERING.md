@@ -1,0 +1,67 @@
+# Scrolling independently of sampling
+
+**Keep the last complete table interactive while sampling. Spend frame time on movement, not on preparing the next table.** A monitor needs low input latency while moving and no periodic animation at rest. A high FPS number when nothing moves would be a regression.
+
+## What runs when
+
+```text
+3 / 5 / 10 s or explicit command        one worker, sleeps between requests
+    Sampler::capture → Latest { newest table, bounded history, paths } → wake
+                                 ↓
+UI event / poll                 validate generation, apply, reorder if needed
+                                 ↓
+scroll / input                  Rune viewport → materialize visible rows
+                                 ↓
+window needs a frame            Rune → Metal → presentation timestamp
+```
+
+[Current handoff](../src/main.rs): the worker does OS reads **outside** the mutex. It does not own Rune elements. The UI takes ownership of a completed `Capture`, not a copy per frame. A slow consumer can skip intermediate tables without losing the bounded history of spikes. Pause generations and path versions reject stale results. Keep that distinction: data snapshots may be superseded, but commands, history gaps and identities must not disappear.
+
+This isn't completely nonblocking. `State::poll` locks `Latest` even on an empty poll. Publishing makes a history point and can drop replaced data under the lock; consuming moves pending points under it. The UI also retires the old capture, reconciles pins and tree state, [filters and sorts indices](../src/view.rs), and commits the changed view. These are separate costs. A fast sampler does not guarantee a cheap UI commit. A slow sampler need not stall the UI.
+
+[The overview](../src/view.rs) is memoized across unrelated changes, not across new samples. [Table virtualization](../src/view/table.rs) avoids constructing the entire table but still builds cells, formatted values, and accessibility labels on row mount. A re-sort can change most visible rows at once. `LiveText` lets the FPS label change without requesting a whole-view rebuild; that doesn't make shaping or presenting text free.
+
+## What to borrow
+
+| Source | Useful mechanism | Limit for rtipp |
+|---|---|---|
+| [Fixed-step simulation](https://gafferongames.com/post/fix_your_timestep/) | Simulation and display have different clocks. Render the last complete state. | Never interpolate process counters or run catch-up OS reads. Use actual elapsed sample time. |
+| [Unreal threaded rendering](https://dev.epicgames.com/documentation/en-us/unreal-engine/threaded-rendering-in-unreal-engine) and [Bevy pipelined rendering](https://docs.rs/bevy_render/latest/bevy_render/pipelined_rendering/struct.PipelinedRenderingPlugin.html) | Transfer render-relevant state across an explicit ownership boundary. Overlap work rather than waiting synchronously. | No need for a second world, per-frame copies, or a queue of stale process snapshots. Pipelining can increase latency. |
+| [Chromium compositor](https://chromium.googlesource.com/chromium/src/+/main/docs/how_cc_works.md) and [Qt Quick scene graph](https://doc.qt.io/qt-6/qtquick-visualcanvas-scenegraph.html) | Move existing content while preparing changes. Keep synchronization short. Chromium can scroll an active tree before activating a pending tree; Qt synchronizes changed items with the render thread. | The closest analogy, not a claim that Rune runs Chromium's compositor. Newly exposed virtual rows still need real content, hit testing and accessibility. |
+| [Metal CPU/GPU synchronization](https://developer.apple.com/documentation/metal/synchronizing-cpu-and-gpu-work) and [variable refresh](https://developer.apple.com/videos/play/wwdc2021/10147/) | Bound outstanding GPU work and pace to the display. | GPU resource buffers, drawable count and process snapshots are different queues. Don't triple-buffer all three or force a 120 Hz timer. |
+| [Apple energy guidance](https://developer.apple.com/library/archive/documentation/Performance/Conceptual/power_efficiency_guidelines_osx/Timers.html) | Wake on events and let the display idle. | A real sample deadline is useful; polling for new samples from an animation loop is not. |
+
+## Native diagnostic, not release evidence
+
+Instrumented optimized arm64 copy of `f716e67`, M1 Max, macOS 15.7.7, AC, Low Power Mode off, 1160×740 pt, CPU List, default 3 s sampling, live data. Three launches rotated three 12 s phases: live, paused, and collecting but withholding new results. After 5 s startup, requested Rune frame-paced instantaneous scroll positions at 1,000 pt/s, resetting each phase. Measured the middle 10 s of each phase with actual Metal presentation times, offset observation, row-builder counts and UI-thread stage boundaries. Diagnostic only: this forces motion, records timing per frame, and doesn't reproduce native input or measure uninstrumented energy. Process count wasn't recorded.
+
+Only two of nine windows had complete visible motion traces and active/nonhidden AppKit endpoints. Other phases lost exposure or never presented a full run; **no usable collection-only window**. This is not a matched comparison or evidence that pausing improves FPS.
+
+| One complete window each | Presentations/s | Offset changes/s | Interval p95 / max | Longest UI redraw |
+|---|---:|---:|---:|---:|
+| Live | 113.6 | 113.5 | 16.67 / 16.67 ms | 25.68 ms |
+| Paused | 119.9 | 119.8 | 8.33 / 16.67 ms | 5.86 ms |
+
+In the live window, the four worker captures took 3.22–9.16 ms wall time **off the UI thread**. UI poll including acceptance and ordering took 0.175–0.259 ms on these updates. The frames containing these polls were more expensive:
+
+| Live presented frames | Count | Row builder calls per frame | Rune runtime wall time | Runtime >8.33 ms |
+|---|---:|---:|---:|---:|
+| No row builds | 1,082 | 0 | ~0.58 ms median | 2 |
+| Row builds without a sample update | 50 | 4–7 | ~7.3 ms median | 15 |
+| Sample update | 4 | 40–47 | 12.60–15.46 ms range | 4 |
+
+A row builder call isn't necessarily a unique row. Runtime includes other work, not just row building. The 25.68 ms redraw included 9.54 ms in drawable acquisition. Encoding and display overlap; a long redraw is not a presentation gap of the same duration. Neither complete trace showed sustained presentation rates in the teens. The displayed label itself was not recorded. **Investigate ordinary virtual-row mounts as well as refresh commits**, not just the sampler. Comparable motion with no sample updates also had different baseline timings across launches, so repeat before changing architecture.
+
+## Where to experiment, in order
+
+1. **Find out which frames miss deadlines.** Join [Rune stage, encoded and presented callbacks](https://github.com/anomalyco/rune/blob/fdd556d06cf154b9c5667f1b04d272b6dcada424/crates/rune-host/src/app/observability.rs) by sequence for drawn frames. Track actual viewport changes, submit-to-present delay, skipped presentations and input times separately. A slow frame can affect adjacent presentations. `Runtime` includes nested stages: don't sum parent and child timings. Use a short Instruments trace for GPU/WindowServer waits. Compare the FPS readout enabled and disabled; it measures **all** window presentations, not scroll events.
+2. **If row mounts dominate**, split commit/layout, text, glyph atlas, paint and accessibility costs before adding caches. Compare a static table with changing values in fixed order and with real reordering. Count row builds and key calls. [Rune's row APIs](https://github.com/anomalyco/rune/blob/fdd556d06cf154b9c5667f1b04d272b6dcada424/crates/rune-el/src/el/virtual_rows/builders.rs) offer `virtual_rows_key_with` for short stack-formatted keys and `virtual_rows_version` to skip key enumeration *only when key order is unchanged*. Neither avoids building changed content. Never declare a sorted table append-only. Preserve `(pid, start)` semantics, selection, theme, zoom, pins, tree, sorting, paths and VoiceOver. Don't eagerly format thousands of offscreen rows.
+3. **If only refresh commits hitch**, test a short bounded delay for automatic snapshot adoption during real viewport motion. Keep drawing the previous consistent snapshot, including its timestamp, until the first quiet opportunity or a hard deadline (try 100 ms from first pending result, never extend it on another scroll). Keep sampling and history uninterrupted. Never delay first load, pause, errors, search, selection, explicit sorting or inspection. A deadline must wake the UI even if scrolling stops. This shifts work; it doesn't solve continuous-scroll cost. Reject if it just moves a hitch or hides fresh data.
+4. **Only if measured**, shorten lock scope by moving retired values out before dropping them. Don't substitute `try_lock` without guaranteed redelivery. Move derived work to the existing worker only if it is expensive and independent of interactive state; asynchronous sorting needs versioning and must not make typing wait on OS reads.
+5. **Leave presentation to Rune.** Its [automatic drawable policy](https://github.com/anomalyco/rune/blob/fdd556d06cf154b9c5667f1b04d272b6dcada424/crates/rune-host/src/window/surface/launch_drawables.rs) can promote from two to three under motion. Forcing two may reduce throughput. [Independent presentation](https://github.com/anomalyco/rune/blob/fdd556d06cf154b9c5667f1b04d272b6dcada424/crates/rune-present/src/content.rs) is an opt-in single-direct-layer pose path, not a general virtual-table renderer. It cannot populate unseen rows or re-sort them. Stage instrumentation itself disables that path, so don't benchmark it using those hooks.
+
+## Decision rule
+
+At 120 Hz a nominal interval is 8.33 ms; at 60 Hz it's 16.67 ms. [Apple's roughly 5 ms main-thread guideline](https://developer.apple.com/documentation/xcode/improving-app-responsiveness) is a diagnostic target, not a guarantee. Report p95/p99 and maximum intervals, [hitch time per second](https://developer.apple.com/videos/play/wwdc2020/10077/), and input-to-visible latency, not just average FPS. Use actual expected presentation deadlines when available, not a universal 8.33 ms threshold on an adaptive display.
+
+Repeat with an identical motion path, live vs paused vs collect-without-publishing, then real trackpad scrolling. Use three or more complete foreground runs per condition and rotate order. Verify display mode, focus, exposure, lock and power. Compare process CPU time per second **and** per moving presentation, GPU active time, wakeups, RSS, footprint and return to idle. Stop at stable available cadence if a change costs more energy or complexity without a repeatable user benefit. See [working bounds](PLAN.md#working-bounds-and-stopping-rules).
