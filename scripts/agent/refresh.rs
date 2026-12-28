@@ -141,10 +141,26 @@ fn fixture(n: usize, case: usize) -> Capture {
 }
 
 pub static MODE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+static ROWS: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
 static DUE: AtomicBool = AtomicBool::new(false);
 pub fn runtime_only() -> bool {
-    MODE.set(std::env::args().nth(2).unwrap()).unwrap();
-    if std::env::args().nth(3).as_deref() != Some("runtime") {
+    let mut args = std::env::args().skip(1);
+    let rows = args.next().and_then(|s| s.parse::<usize>().ok());
+    let mode = args.next().unwrap_or_default();
+    let backend = args.next();
+    let (
+        Some(n @ 100..=100_000),
+        "current" | "legacy" | "version",
+        Some("runtime" | "native"),
+        None,
+    ) = (rows, mode.as_str(), backend.as_deref(), args.next())
+    else {
+        eprintln!("Usage: refresh <rows:100..100000> <current|legacy|version> <runtime|native>");
+        std::process::exit(2);
+    };
+    MODE.set(mode).unwrap();
+    ROWS.set(n).unwrap();
+    if backend.as_deref() == Some("native") {
         return false;
     }
     let mut rt = rune::Runtime::new(
@@ -203,7 +219,7 @@ pub fn poll(s: &mut State, tx: &mut rune::Tx) -> bool {
     }
     let case = step % LAP / 2;
     let reset = step % 2 == 0;
-    let n: usize = std::env::args().nth(1).unwrap().parse().unwrap();
+    let n = *ROWS.get().unwrap();
     let scroll = case >= 9;
     let accept = reset || case != 10;
     if accept {

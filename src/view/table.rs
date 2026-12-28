@@ -48,6 +48,7 @@ pub(super) fn process_list(p: &'static Palette, s: &State, width: f32) -> El {
     };
     let table = col()
         .key(TABLE)
+        .on_scroll_offset(s.fps.watch(1))
         .role("listbox")
         .label(match s.metric {
             "GPU" => "Processes show CPU and resident memory, not GPU usage. 100% CPU equals one logical core.",
@@ -71,6 +72,7 @@ pub(super) fn process_list(p: &'static Palette, s: &State, width: f32) -> El {
         .child(table);
     row()
         .key("columns")
+        .on_scroll_offset(s.fps.watch(0))
         .w_full()
         .grow(1.0)
         .min_h(0.0)

@@ -62,9 +62,29 @@ A row builder call isn't necessarily a unique row. Runtime includes other work, 
 
 ## Headless integration check
 
+Use `mise run agent:all` to run the scroll report tests and these checks **sequentially**. Let builds and other benchmarks finish first. The suite does not launch a native window. Individual commands:
+
+| Command | Checks |
+|---|---|
+| `mise run agent` | Pointer, wheel, keyboard selection and viewport geometry |
+| `mise run agent:a11y` | Focus, Tree disclosures and visible keyboard selection at normal and maximum zoom |
+| `mise run agent:interaction` | Hover on/off, scrolling, jumps, reversals, edges, selection and Tree; 120 fixed steps each |
+| `mise run agent:refresh -- 700 current` | [R0–R9 and scroll control](../scripts/agent/refresh.md), including allocations. The suite also runs `legacy` and `version` at 700 rows. |
+| `mise run scroll:work` | Fixed displacement, value-only and reordered updates with default and reduced overscan |
+
+Native only: `mise run scroll` measures presentations; `mise run agent:refresh -- 700 current native` profiles refresh stages with an exposed window. Do not compare runtime frames to native presentations. Neither headless accessibility trees nor stage timings replace a VoiceOver walkthrough.
+
 Run `mise run agent` to replay pointer moves, a 340 pt wheel input and keyboard selection on 2,000 invented rows. The isolated debug copy enables Rune tooling, replaces the sampler setup and seeds both state constructors. It checks contiguous visible rows, expected identities, selection in the accessibility tree and Rune warnings at four virtual times. The printed local directory contains the input script, trees and final replay trace. The shipping build is unchanged.
 
 This is a functional check. Rune can force diagnostic frames at rest, and the virtual clock does not measure display cadence. Use `mise run scroll:work` for fixed-work CPU and counts, and the native application for presentation gaps, idle redraws and VoiceOver.
+
+### Combined handoff check
+
+The toolbar counts presentations with a changed horizontal or vertical table offset. Rune's encoded and presented callbacks match by sequence, so a later input cannot change an earlier frame's offset. The queue retains at most 32 drawn offsets; discarded frames do not change the last visible offset. The native scroll report still counts **all** presentations. The earlier timestamp-only replay below predates this distinction.
+
+With the smaller overscan and stack keys together, the 700-row runtime fixture built 19 rows and formatted 152 fields for 13 visible rows on identical and offscreen-only updates (22/176 on the worker's original base). R6 with five-digit PIDs used 401 vs 1,801 Rust allocation requests and 20,578 vs 37,378 requested bytes for stack vs legacy keys. Version hashing removed key callbacks but not row builds or allocations. These are not retained bytes or a demonstrated CPU speedup.
+
+One optimized 120-step pointer check took 162.3 ms of thread CPU crossing rows vs 2.26 ms with row hover disabled, both with zero commits, rebuilds and row constructions. This isolates a cost associated with hover, not its exact rendering stage. Hover remains enabled; the control is diagnostic only.
 
 ## Repeating the foreground comparison
 

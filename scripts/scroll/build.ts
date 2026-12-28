@@ -34,14 +34,14 @@ export function build(dir: string) {
     ["    AppSpec {", "    probe::observe(AppSpec {"],
     ["    .run();", "    ).run();"],
     ["            s.poll()", "            probe::poll(s, tx)"],
-    ["if let Some(at) = frame.presented_at() {", "probe::present(frame); if probe::case() != \"no-fps\" && let Some(at) = frame.presented_at() {"],
+    ["move |frame| presented(frame.seq(), frame.presented_at())", 'move |frame| { probe::present(frame); presented(frame.seq(), if probe::case() == "no-fps" { None } else { frame.presented_at() }); }'],
     ["match result {\n                        Ok((capture, paths))", "if probe::withhold() { continue; } match result {\n                        Ok((capture, paths))"],
   ]);
   instrument("view/table", [
     [".virtual_overscan(0.5, 0.1)", ""],
     ["    let table = col()", `    let rows = if crate::probe::case() == "baseline" { rows } else { rows.virtual_overscan(0.5, 0.1) };
     let table = col()`],
-    [".key(TABLE)", ".key(TABLE).on_scroll_offset(|p| crate::probe::Y.store(p.offset[1] as usize, std::sync::atomic::Ordering::Relaxed))"],
+    ["s.fps.watch(1)", "{ let watch = s.fps.watch(1); move |p: rune::ScrollPos| { crate::probe::Y.store(p.offset[1] as usize, std::sync::atomic::Ordering::Relaxed); watch(p); } }"],
     ["fn process(p: &Palette, s: &State, i: usize) -> El {", "$& crate::probe::ROWS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);"],
   ]);
   const target = "aarch64-apple-darwin";

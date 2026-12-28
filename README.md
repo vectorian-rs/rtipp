@@ -25,7 +25,7 @@ Click **rtipp** in the title bar to open the [GitHub repository](https://github.
 
 Use **↑/↓** in the table to change selection. **Esc** clears search and returns to the table; press it again to close details. **⌘+** and **⌘−** change text size, **⌘0** resets it, and **⌘Q** quits.
 
-On wider windows, **FPS** beside the status shows how many frames rtipp presented per second during motion, using a rolling 200 ms window (at least four intervals) updated about every 100 ms. If four intervals span more than 200 ms, the counter waits another 200 ms to confirm sustained slow rendering rather than averaging across a pause. **— FPS** means no measurement yet. After a second at rest, **Last 60** means the last measured rate was 60 FPS. It measures the window, not the display refresh setting or the rate of system sampling.
+On wider windows, **FPS** beside the status counts presented frames per second in which the process table’s horizontal or vertical scroll offset changed, using a rolling 200 ms window (at least four intervals) updated about every 100 ms. If four intervals span more than 200 ms, the counter waits another 200 ms to confirm sustained slow rendering rather than averaging across a pause. **— FPS** means no measurement yet. After a second at rest, **Last 60** means the last measured rate was 60 FPS. Pointer movement and refreshes that leave both offsets unchanged do not count. This is not the display refresh rate or the sampling rate.
 
 Click **3s ↻** in the title bar to cycle through **3, 5, and 10 seconds**. You can change the interval while paused without resuming. It resets to 3 seconds on launch.
 

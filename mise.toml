@@ -25,6 +25,31 @@ run = "bun scripts/bench.ts target/aarch64-apple-darwin/release/rtipp 3"
 description = "Replay Rune input against invented rows and verify viewport and accessibility trees"
 run = "bun scripts/agent/run.ts"
 
+[tasks."agent:a11y"]
+description = "Check keyboard navigation, Tree disclosures and selection at normal and maximum zoom"
+run = "bun scripts/agent/accessibility.ts"
+
+[tasks."agent:interaction"]
+description = "Compare pointer, hover and scrolling work with invented rows"
+run = "bun scripts/agent/interaction.ts"
+
+[tasks."agent:refresh"]
+description = "Measure R0–R9 and scroll control: [rows] [current|legacy|version] [native]"
+run = "bun scripts/agent/refresh.ts"
+
+[tasks."agent:all"]
+description = "Run the headless rendering suite sequentially, without opening a native window"
+run = [
+  "bun test scripts/scroll",
+  { task = "agent" },
+  { task = "agent:a11y" },
+  { task = "agent:refresh", args = ["700", "current"] },
+  { task = "agent:refresh", args = ["700", "legacy"] },
+  { task = "agent:refresh", args = ["700", "version"] },
+  { task = "agent:interaction" },
+  { task = "scroll:work" },
+]
+
 [tasks.scroll]
 description = "Compare foreground scrolling, row mounts, sampling and FPS updates on an unlocked Mac"
 env = { MACOSX_DEPLOYMENT_TARGET = "15.0" }

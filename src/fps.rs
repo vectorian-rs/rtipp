@@ -40,15 +40,23 @@ impl Fps {
         let viewport = self.viewport.clone();
         let pending = Rc::new(RefCell::new(VecDeque::new()));
         let drawn = pending.clone();
-        let encoded = move |seq| drawn.borrow_mut().push_back((seq, viewport.get()));
+        let encoded = move |seq| {
+            // Headless Rune encodes frames but never reports presentations.
+            let mut queue = drawn.borrow_mut();
+            if queue.len() == 32 {
+                queue.pop_front();
+            }
+            queue.push_back((seq, viewport.get()));
+        };
         let mut visible = None;
         let mut count = self.counter();
         let presented = move |seq, at| {
             // Rune delivers drawn frames in submission order, including discarded frames.
-            let Some((id, offset)) = pending.borrow_mut().pop_front() else {
+            let mut queue = pending.borrow_mut();
+            let Some(&(_, offset)) = queue.front().filter(|(id, _)| *id == seq) else {
                 return;
             };
-            debug_assert_eq!(id, seq);
+            queue.pop_front();
             if let Some(at) = at
                 && visible.replace(offset).is_some_and(|old| old != offset)
             {
@@ -58,7 +66,7 @@ impl Fps {
         (encoded, presented)
     }
 
-    pub fn counter(&self) -> impl FnMut(Instant) + use<> {
+    fn counter(&self) -> impl FnMut(Instant) + use<> {
         let latest = self.latest.clone();
         let label = self.label.clone();
         let mut frames = VecDeque::<Instant>::with_capacity(32);
@@ -128,6 +136,12 @@ fn only_displayed_viewport_changes_count() {
     let (encoded, mut presented) = fps.frames();
     let start = Instant::now();
     let mut pos = rune::ScrollPos::default();
+    for i in 0..40 {
+        encoded(100 + i);
+    }
+    for i in 0..40 {
+        presented(100 + i, None);
+    }
     for i in 0..12 {
         fps.watch(1)(pos);
         encoded(i);

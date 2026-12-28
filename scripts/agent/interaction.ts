@@ -21,13 +21,13 @@ export function fixture(tooling: boolean) {
   ]);
   instrument("view/table", [
     ["fn process(p: &Palette, s: &State, i: usize) -> El {", "$& crate::interaction::ROWS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);"],
-    [".on_key(navigate)", `$&.on_scroll_offset({
+    ["s.fps.watch(1)", `{
       let watch = s.fps.watch(1);
       move |p: rune::ScrollPos| {
         crate::interaction::Y.store(p.offset[1] as usize, std::sync::atomic::Ordering::Relaxed);
         watch(p);
       }
-    })`],
+    }`],
     ["item.hover(Color::srgb(p.hover))", 'if crate::interaction::NO_HOVER.load(std::sync::atomic::Ordering::Relaxed) { item } else { $& }'],
   ]);
   const target = "aarch64-apple-darwin";

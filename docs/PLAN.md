@@ -2,7 +2,7 @@
 
 ## Assignments
 
-**PR #18 investigation.** Worker 1 (`perf/interaction-rendering`): pointer input, scrolling FPS, hitches and keyboard/accessibility checks. Worker 2 (`perf/refresh-rendering`): refresh invalidation, row and dashboard work. PM: shared Rune fixture, integration, controlled benchmarks and native verification. Review both handoffs against `c7b9eb3` before combining; do not compare measurements from different bases.
+**PR #18 integration.** Both workers handed off: `c380e81` (interaction, scrolling FPS and keyboard checks) and `22bf3cb` (refresh work and PID keys). PM owns the combined [headless suite](RENDERING.md#headless-integration-check), native verification and release review. No active worker assignments.
 
 - #9–14: process tables, GPU and network readings, CPU tree, themes, history storage and UI simplification. Tree cycle handling was simplified in `6d7a49a`.
 - [#17](https://github.com/vectorian-rs/rtipp/pull/17): sequential native benchmarks, not a runtime optimization.
