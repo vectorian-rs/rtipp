@@ -60,6 +60,12 @@ A row builder call isn't necessarily a unique row. Runtime includes other work, 
 4. **Only if measured**, shorten lock scope by moving retired values out before dropping them. Don't substitute `try_lock` without guaranteed redelivery. Move derived work to the existing worker only if it is expensive and independent of interactive state; asynchronous sorting needs versioning and must not make typing wait on OS reads.
 5. **Leave presentation to Rune.** Its [automatic drawable policy](https://github.com/anomalyco/rune/blob/fdd556d06cf154b9c5667f1b04d272b6dcada424/crates/rune-host/src/window/surface/launch_drawables.rs) can promote from two to three under motion. Forcing two may reduce throughput. [Independent presentation](https://github.com/anomalyco/rune/blob/fdd556d06cf154b9c5667f1b04d272b6dcada424/crates/rune-present/src/content.rs) is an opt-in single-direct-layer pose path, not a general virtual-table renderer. It cannot populate unseen rows or re-sort them. Stage instrumentation itself disables that path, so don't benchmark it using those hooks.
 
+## Headless integration check
+
+Run `mise run agent` to replay pointer moves, a 340 pt wheel input and keyboard selection on 2,000 invented rows. The isolated debug copy enables Rune tooling, replaces the sampler setup and seeds both state constructors. It checks contiguous visible rows, expected identities, selection in the accessibility tree and Rune warnings at four virtual times. The printed local directory contains the input script, trees and final replay trace. The shipping build is unchanged.
+
+This is a functional check. Rune can force diagnostic frames at rest, and the virtual clock does not measure display cadence. Use `mise run scroll:work` for fixed-work CPU and counts, and the native application for presentation gaps, idle redraws and VoiceOver.
+
 ## Repeating the foreground comparison
 
 Run `bun test scripts/scroll` for the report checks. For the native run, quit rtipp, finish other builds, use AC with Low Power Mode off, and run `mise run scroll`. Leave the Mac unlocked and the default 1160×740 pt window exposed and untouched for about four minutes after compilation. Don't switch Spaces or move the window. No Accessibility permission is needed. The task builds an instrumented copy under `target/scroll-XXXXXX/`, not the shipping app. Each source insertion requires exactly one match. A unique Cargo binary target prevents reuse of an earlier copy. Keep the local settings, per-launch traces and JSON together; do not share live process data.

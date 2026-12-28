@@ -1,8 +1,7 @@
 //! Fixed work, no native window, sampler, animation timer or display deadline.
 use crate::probe::{ROWS, Y};
-use crate::{Capture, Row, State, view};
+use crate::{State, fixture::capture, view};
 use std::sync::atomic::Ordering::Relaxed;
-use std::time::{Duration, UNIX_EPOCH};
 
 fn cpu_ns() -> i64 {
     let mut t = libc::timespec {
@@ -15,28 +14,6 @@ fn cpu_ns() -> i64 {
         0
     );
     t.tv_sec * 1_000_000_000 + t.tv_nsec
-}
-
-fn capture(tick: u32, shift: u32) -> Capture {
-    let rows = (0..2000)
-        .map(|i| Row {
-            pid: 3000 + i,
-            start: Some(1),
-            name: format!("Worker {i}"),
-            cpu: Some(((i + shift) % 2000) as f32 / 20.),
-            rss: Some((i + tick) as u64 * 1024 * 1024),
-            status: "Running",
-            ..Default::default()
-        })
-        .collect();
-    Capture {
-        at: UNIX_EPOCH + Duration::from_secs(tick as u64 * 3),
-        cpu: Some((tick % 100) as f32),
-        used: 1 << 30,
-        total: 4 << 30,
-        rows,
-        overview: Default::default(),
-    }
 }
 
 pub fn run() {

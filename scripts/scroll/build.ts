@@ -2,11 +2,9 @@ import assert from "node:assert/strict";
 import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
 
-// Keep all diagnostic hooks (including forced redraws) out of the shipped application.
-export function build(dir: string) {
+export function diagnostic(dir: string) {
   cpSync("src", `${dir}/src`, { recursive: true });
-  copyFileSync("scripts/scroll/probe.rs", `${dir}/src/probe.rs`);
-  copyFileSync("scripts/scroll/work.rs", `${dir}/src/work.rs`);
+  copyFileSync("scripts/agent/fixture.rs", `${dir}/src/fixture.rs`);
   copyFileSync("Cargo.lock", `${dir}/Cargo.lock`);
   // Cargo can reuse an earlier copy's dep-info when both crates share a target directory.
   const name = `rtipp-${basename(dir)}`;
@@ -16,11 +14,20 @@ export function build(dir: string) {
     const path = `${dir}/src/${file}.rs`;
     let source = readFileSync(path, "utf8");
     for (const [anchor, replacement] of changes) {
-      assert.equal(source.split(anchor).length, 2, `Review scroll probe: ${anchor}`);
+      assert.equal(source.split(anchor).length, 2, `Review diagnostic: ${anchor}`);
       source = source.replace(anchor, replacement);
     }
     writeFileSync(path, source);
   }
+  instrument("main", [["mod fps;", "mod fps;\nmod fixture;"]]);
+  return { name, instrument };
+}
+
+// Keep all diagnostic hooks (including forced redraws) out of the shipped application.
+export function build(dir: string) {
+  const { name, instrument } = diagnostic(dir);
+  copyFileSync("scripts/scroll/probe.rs", `${dir}/src/probe.rs`);
+  copyFileSync("scripts/scroll/work.rs", `${dir}/src/work.rs`);
   instrument("main", [
     ["mod fps;", "mod fps;\nmod probe;\nmod work;"],
     ["fn main() {", 'fn main() { if std::env::args().nth(2).as_deref() == Some("work") { return work::run(); }'],

@@ -21,6 +21,10 @@ run = [
 description = "Measure three sequential idle runs (set BUILD_REVISION for the supplied release build)"
 run = "bun scripts/bench.ts target/aarch64-apple-darwin/release/rtipp 3"
 
+[tasks.agent]
+description = "Replay Rune input against invented rows and verify viewport and accessibility trees"
+run = "bun scripts/agent/run.ts"
+
 [tasks.scroll]
 description = "Compare foreground scrolling, row mounts, sampling and FPS updates on an unlocked Mac"
 env = { MACOSX_DEPLOYMENT_TARGET = "15.0" }
