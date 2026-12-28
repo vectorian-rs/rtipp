@@ -10,12 +10,14 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 use view::Column;
 
+const TICK: Duration = Duration::from_secs(1);
+
 type Reading = (u64, Result<Capture, String>);
 
 enum Command {
     OpenMonitor,
     Run(Option<u64>),
-    Interval(Duration),
+    DisplayInterval(Duration),
     Inspect {
         version: u64,
         all: bool,
@@ -29,30 +31,32 @@ struct Latest {
     reading: Option<Reading>,
     // Preserve spikes even when the UI skips intermediate process tables.
     pending: History,
-    previous_generation: Option<u64>,
+    generation: Option<u64>,
+    gap: bool,
     paths: Option<(u64, Paths)>,
     paths_from_capture: bool,
 }
 
 impl Latest {
-    fn publish(&mut self, reading: Reading, sampled: Option<Instant>) {
+    fn publish(&mut self, reading: Reading, sampled: Option<Instant>, due: bool) -> bool {
         let (generation, result) = &reading;
-        if self
-            .reading
-            .as_ref()
-            .is_some_and(|(id, _)| id != generation)
-        {
-            self.pending.points.clear();
+        if self.generation != Some(*generation) {
+            self.pending.clear();
+            self.generation = Some(*generation);
+            self.gap = true;
         }
         if let (Ok(capture), Some(sampled)) = (result, sampled) {
-            let gap = self.previous_generation != Some(*generation);
-            self.pending
-                .push(history::Point::new(sampled, capture, gap));
-            self.previous_generation = Some(*generation);
+            self.pending.record(sampled, capture, self.gap);
+            self.gap = false;
         } else {
-            self.previous_generation = None;
+            self.gap = true;
+        }
+        // Incidental polls during input must not reveal intermediate samples.
+        if !due && self.reading.is_none() {
+            return false;
         }
         self.reading = Some(reading);
+        true
     }
 }
 
@@ -122,7 +126,9 @@ impl State {
             _ => 3,
         };
         if let Some(tx) = &self.control {
-            let _ = tx.send(Command::Interval(Duration::from_secs(self.interval_secs)));
+            let _ = tx.send(Command::DisplayInterval(Duration::from_secs(
+                self.interval_secs,
+            )));
         }
     }
 
@@ -177,12 +183,10 @@ impl State {
             .as_ref()
             .is_some_and(|(generation, _)| !self.paused && self.generation == *generation);
         if current {
-            for point in slot.pending.points.drain(..) {
-                self.history.push(point);
-            }
+            self.history.append(&mut slot.pending);
             self.history.expire(Instant::now());
-        } else {
-            slot.pending.points.clear();
+        } else if reading.is_some() {
+            slot.pending.clear();
         }
         let paths = slot.paths.take();
         let paths_from_capture = std::mem::take(&mut slot.paths_from_capture);
@@ -233,6 +237,14 @@ impl State {
     }
 }
 
+fn display_due(last: &mut Option<Instant>, tick: Instant, interval: Duration) -> bool {
+    if last.is_some_and(|prev| tick.duration_since(prev) < interval) {
+        return false;
+    }
+    *last = Some(tick);
+    true
+}
+
 fn setup(s: &mut State, wake: rune::Waker) {
     let (tx, rx) = mpsc::channel();
     s.control = Some(tx);
@@ -242,6 +254,7 @@ fn setup(s: &mut State, wake: rune::Waker) {
         let mut generation = 0;
         let mut sampler = Sampler::new();
         let mut next = Some(Instant::now());
+        let mut last_update = None;
         let mut inspection = 0;
         let mut all_paths = false;
         let mut ids = Vec::new();
@@ -260,19 +273,14 @@ fn setup(s: &mut State, wake: rune::Waker) {
                     wake();
                     continue;
                 }
-                Ok(Command::Interval(duration)) => {
-                    let now = Instant::now();
-                    if let Some(at) = next
-                        && at > now
-                    {
-                        next = Some((at - interval + duration).max(now));
-                    }
+                Ok(Command::DisplayInterval(duration)) => {
                     interval = duration;
                     continue;
                 }
                 Ok(Command::Run(id)) => {
                     next = id.map(|id| {
                         generation = id;
+                        last_update = None;
                         sampler = Sampler::new();
                         Instant::now()
                     });
@@ -293,23 +301,28 @@ fn setup(s: &mut State, wake: rune::Waker) {
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => {
                     let result = sampler.capture(all_paths, &ids);
-                    let at = next.unwrap() + interval;
+                    let tick = next.unwrap();
+                    let at = tick + TICK;
                     next = Some(if at <= Instant::now() {
-                        Instant::now() + interval
+                        Instant::now() + TICK
                     } else {
                         at
                     });
+                    let due = display_due(&mut last_update, tick, interval);
                     match result {
-                        Ok((capture, paths)) => (Some((generation, Ok(capture))), Some(paths)),
-                        Err(error) => (Some((generation, Err(error))), None),
+                        Ok((capture, paths)) => (Some((Ok(capture), due)), Some(paths)),
+                        Err(error) => (Some((Err(error), due)), None),
                     }
                 }
             };
             let mut slot = latest.lock().unwrap();
-            slot.paths_from_capture = reading.is_some();
-            if let Some(reading) = reading {
-                slot.publish(reading, sampler.last);
+            let from_capture = reading.is_some();
+            if let Some((result, due)) = reading
+                && !slot.publish((generation, result), sampler.last, due)
+            {
+                continue;
             }
+            slot.paths_from_capture = from_capture;
             slot.paths = paths.map(|paths| (inspection, paths));
             drop(slot);
             wake();

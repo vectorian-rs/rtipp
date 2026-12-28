@@ -7,12 +7,12 @@ fn trace(
     diameter: f32,
     value: impl Fn(&Point) -> Option<f32>,
 ) -> rune::Shape {
-    let Some(last) = history.points.back() else {
+    let Some(last) = history.iter().next_back() else {
         return rune::Shape::new();
     };
     // Inset the endpoints so the first and newest dots aren't clipped.
-    let mut shape = rune::Shape::with_capacity(history.points.len()).view_box(124., 19.);
-    for point in &history.points {
+    let mut shape = rune::Shape::with_capacity(history.iter().len()).view_box(124., 19.);
+    for point in history.iter() {
         let Some(v) = value(point) else { continue };
         let x = 122. - (last.sampled - point.sampled).as_secs_f32();
         let y = 17. - 15. * (v / 100.).clamp(0., 1.);
@@ -173,7 +173,7 @@ fn core_cell(
     history: Option<&History>,
 ) -> El {
     let plot = if let Some(history) = history {
-        let dots = trace(history, Color::srgb(p.accent), 1.8, |pt| {
+        let dots = trace(history, Color::srgb(p.accent), 0.8, |pt| {
             pt.cores.get(index).copied().flatten()
         });
         rune::canvas(dots)
@@ -264,11 +264,11 @@ fn capacity(p: &Palette, mut card: El, values: Option<[u64; 3]>) -> El {
 }
 
 fn network_dots(p: &Palette, history: &History, peak: f64) -> rune::Shape {
-    let mut dots = rune::Shape::with_capacity(history.points.len() * 2).view_box(124., 32.);
-    let Some(last) = history.points.back() else {
+    let mut dots = rune::Shape::with_capacity(history.iter().len() * 2).view_box(124., 32.);
+    let Some(last) = history.iter().next_back() else {
         return dots;
     };
-    for point in &history.points {
+    for point in history.iter() {
         let Some((rx, tx)) = point.rx_tx_bytes_per_sec else {
             continue;
         };
@@ -281,7 +281,7 @@ fn network_dots(p: &Palette, history: &History, peak: f64) -> rune::Shape {
             dots = dots.segment(
                 [x, y],
                 [x, y],
-                2.4,
+                0.8,
                 rune::LineCap::Round,
                 Color::srgb(color),
             );
@@ -331,7 +331,6 @@ fn system_panel(
         return panel;
     }
     let peak = history
-        .points
         .iter()
         .filter_map(|pt| pt.rx_tx_bytes_per_sec)
         .fold(1.0_f64, |peak, (rx, tx)| peak.max(rx).max(tx));
@@ -412,7 +411,7 @@ fn gpu_chart(p: &Palette, history: &History, tall: bool, empty: bool) -> El {
             .child(small("0%", p.muted));
         plot = plot.gap(10.).child(scale);
     }
-    let dots = trace(history, Color::srgb(p.accent), 2., |pt| pt.gpu_percent);
+    let dots = trace(history, Color::srgb(p.accent), 0.8, |pt| pt.gpu_percent);
     let line = chart(p, "GPU utilization, 0–100%", dots);
     plot.child(line.h_full().shrink().min_w(0.))
 }
@@ -423,7 +422,7 @@ fn gpu_view(p: &Palette, info: &crate::sample::Overview, history: &History, heig
     let mut max = 0_f32;
     let mut sum = 0.;
     let mut count = 0;
-    for value in history.points.iter().filter_map(|pt| pt.gpu_percent) {
+    for value in history.iter().filter_map(|pt| pt.gpu_percent) {
         min = min.min(value);
         max = max.max(value);
         sum += value;

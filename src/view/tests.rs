@@ -12,7 +12,9 @@ fn interval_cycles_without_resuming_or_resetting_the_sampler() {
         s.cycle_interval();
         assert_eq!(s.paused, paused);
         assert_eq!(s.interval_secs, seconds);
-        assert!(matches!(rx.try_recv(), Ok(crate::Command::Interval(d)) if d.as_secs() == seconds));
+        assert!(
+            matches!(rx.try_recv(), Ok(crate::Command::DisplayInterval(d)) if d.as_secs() == seconds)
+        );
         assert!(rx.try_recv().is_err());
         assert_eq!(s.generation, 0);
     }
@@ -36,7 +38,7 @@ fn font_shortcuts_bound_and_reset_without_changing_selection() {
     }
 }
 
-fn capture(tick: u64) -> Capture {
+pub(super) fn capture(tick: u64) -> Capture {
     let rows = [
         ("Studio", None),
         ("Orbit", Some(0.)),
@@ -342,11 +344,11 @@ fn gpu_view_shows_system_samples_and_separate_process_context() {
         let start = std::time::Instant::now();
         for (sec, value) in [(0, Some(0.)), (3, None), (12, Some(100.)), (22, Some(20.))] {
             capture.overview.gpu.usage = value;
-            s.history.push(crate::history::Point::new(
+            s.history.record(
                 start + std::time::Duration::from_secs(sec),
                 capture,
                 sec == 12,
-            ));
+            );
         }
         let mut rt = rune::Runtime::new(s, window, size, rune::Env::new(true, 1.));
         rt.frame(0.);

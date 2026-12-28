@@ -226,7 +226,7 @@ pub fn poll(s: &mut State, tx: &mut rune::Tx) -> bool {
         let capture = fixture(n, if reset { 0 } else { case });
         // Only dashboard changes carry a new history point; isolate the other dimensions.
         let point = (case == 2 || (reset && case == 3) || step == 0).then(Instant::now);
-        s.latest.lock().unwrap().publish((0, Ok(capture)), point);
+        s.latest.lock().unwrap().publish((0, Ok(capture)), point, true);
     }
     DATA.set(Stats {
         start: cpu(),

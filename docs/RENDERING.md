@@ -5,8 +5,8 @@
 ## What runs when
 
 ```text
-3 / 5 / 10 s or explicit command        one worker, sleeps between requests
-    Sampler::capture → Latest { newest table, bounded history, paths } → wake
+1 s                             Sampler::capture → pending system history
+3 / 5 / 10 s                    Latest { newest table, history, paths } → wake
                                  ↓
 UI event / poll                 validate generation, apply, reorder if needed
                                  ↓
@@ -20,6 +20,29 @@ window needs a frame            Rune → Metal → presentation timestamp
 This isn't completely nonblocking. `State::poll` locks `Latest` even on an empty poll. Publishing makes a history point and can drop replaced data under the lock; consuming moves pending points under it. The UI also retires the old capture, reconciles pins and tree state, [filters and sorts indices](../src/view.rs), and commits the changed view. These are separate costs. A fast sampler does not guarantee a cheap UI commit. A slow sampler need not stall the UI.
 
 [The overview](../src/view.rs) is memoized across unrelated changes, not across new samples. [Table virtualization](../src/view/table.rs) avoids constructing the entire table but still builds cells, formatted values, and accessibility labels on row mount. A re-sort can change most visible rows at once. `LiveText` lets the FPS label change without requesting a whole-view rebuild; that doesn't make shaping or presenting text free.
+
+## Native stack profiles
+
+Run `mise run profile -- 30` on an unlocked Mac. Close other instances and builds, leave the 1160 × 740 default CPU window uncovered and idle, and repeat under the same power, workload and visibility. The task builds an optimized **unstripped** arm64 diagnostic under `target/profile/build`, outside the shipping build. It starts only its own child, warms for 6.5 s, measures process CPU and endpoint RSS/footprint without tracing for 30 s, then runs macOS `sample` at a nominal 1 ms interval for another 30 s. The argument sets both phases. No process rows, screenshots or app logs are exported. Keep raw diagnostic files local.
+
+Each unique directory in `target/profile/` contains:
+
+- `flame.svg` for people: open locally, read from the bottom up, hover for inclusive counts. Width means sampled wall stacks, not chronological time. Green is rtipp, blue is Rune.
+- `summary.json` for agents: revision, source-dirty flag, binary digest, machine, power, untraced usage, counted and excluded observations, hottest leaves and top full paths. Compare resource deltas separately from stack counts; inspect callers before attributing a leaf.
+- `stacks.folded` for full weighted paths. Symbols are demangled by Xcode's LLVM tools. Common waits are filtered by leaf name and reported separately; other blocked calls can remain. Sampling perturbs the process. Do not equate percentages of these stacks with CPU usage, GPU execution, power or latency.
+
+Use [Brendan Gregg's flame graph approach](https://www.brendangregg.com/blog/2024-10-29/ai-flame-graphs.html) to locate a candidate stack, change one thing, then repeat. Unlike [GPU flame graphs](https://www.brendangregg.com/blog/2025-05-01/doom-gpu-flame-graphs.html), Metal calls here are host work only. Use Instruments Metal System Trace for GPU scheduling, `mise run scroll` for presentation timing, and `mise run bench` for repeated release measurements. A short profile is not a release benchmark.
+
+### First one-second sampling comparison
+
+M1 Max, macOS 15.7.7, AC, Low Power Mode off, Rust 1.99.1. One run each, 30 s untraced then 30 s sampled, default three-second display updates. Baseline `0720dc8` versus the working tree with one-second collection. Digest prefixes identify the diagnostic executables.
+
+| Full capture | SHA-256 prefix | CPU (% of one core) | RSS (MB) | Footprint (MB) | `__proc_info` / non-wait observations |
+|---|---|---:|---:|---:|---:|
+| 3 s | `4838e7163c54` | 0.63 | 79.61 | 63.21 | 194 / 315 |
+| 1 s | `94a2a221c278` | 1.86 | 80.45 | 63.20 | 330 / 483 |
+
+Both exceed the 0.5% idle goal. In the second profile, 121 observations explicitly include `proc_pidinfo` above `__proc_info`; 207 reach the leaf from the optimized worker without a visible intermediate caller. Don't assign those to a particular API. Next isolate per-process reads versus system telemetry with the same display cadence. No conclusions about power, long-term memory growth or scroll smoothness from this pair.
 
 ## What to borrow
 

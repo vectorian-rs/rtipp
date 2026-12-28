@@ -60,7 +60,7 @@ export function report(trace: string, mode: string) {
   assert(intervals.every(ms => ms <= 250), "Interrupted presentation stream; inspect raw gaps");
   assert(moved > 0 && frames.every(f => Math.abs(f[2] - (f[1] / 1000 - 5000)) < 150), "Viewport not following motion");
   assert(counts.length && counts.every(n => n > 0), "No valid process counts");
-  assert.equal(captures, mode === "paused" ? 0 : 2, "Unexpected sample count");
+  assert.equal(captures, mode === "paused" ? 0 : 6, "Unexpected sample count");
   assert.equal(updates.length, ["paused", "collect"].includes(mode) ? 0 : 2, "Unexpected UI updates");
   function stats(series: number[]) {
     const { median, max } = spread(series);

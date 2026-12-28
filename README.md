@@ -27,7 +27,7 @@ Use **↑/↓** in the table to change selection. **Esc** clears search and retu
 
 On wider windows, **FPS** beside the status counts presented frames per second in which the process table’s horizontal or vertical scroll offset changed, using a rolling 200 ms window (at least four intervals) updated about every 100 ms. If four intervals span more than 200 ms, the counter waits another 200 ms to confirm sustained slow rendering rather than averaging across a pause. **— FPS** means no measurement yet. After a second at rest, **Last 60** means the last measured rate was 60 FPS. Pointer movement and refreshes that leave both offsets unchanged do not count. This is not the display refresh rate or the sampling rate.
 
-Click **3s ↻** in the title bar to cycle through **3, 5, and 10 seconds**. You can change the interval while paused without resuming. It resets to 3 seconds on launch.
+Click **3s ↻** in the title bar to cycle through **3, 5, and 10 seconds** between display updates. The worker keeps sampling every second. The table shows the latest reading, not an average over the display interval. The charts keep intervening samples. You can change the interval while paused without resuming. It resets to 3 seconds on launch.
 
 Choose **Midnight** (default), **Wheat**, **Graphite** or **Paper** beside Pause. **System** follows macOS, switching between Midnight and Wheat. Press **⌘T** to cycle, or click the **Theme** button in narrow windows. The choice lasts until you quit.
 
@@ -41,13 +41,13 @@ Selection uses a theme-specific highlight (pastel yellow in Paper). Overview met
 
 ## How rtipp works
 
-**Sampling and drawing run independently.** The table gets fresh data every three seconds by default, but scrolling doesn't wait for the next sample. Scrolling also doesn't trigger more process reads.
+**Sampling and drawing run independently.** The worker collects once per second. The table gets fresh data every three seconds by default, but scrolling doesn't wait for the next update. Scrolling also doesn't trigger more process reads.
 
 1. **Collect.** A Rust worker thread runs the [sampler](src/sample.rs). [sysinfo](https://docs.rs/sysinfo/0.35.2/sysinfo/) supplies system CPU and RAM readings. For individual processes, rtipp calls macOS APIs directly using [libc](https://docs.rs/libc/) and native bindings. This lets it read process statistics without collecting command-line arguments or environment variables.
 2. **Update.** The worker leaves the latest snapshot for the [UI](src/main.rs) rather than queuing every refresh. The table filters and sorts row indices. Selection and pins use PID plus start time, so a new process that reuses a PID doesn't inherit the old process's pin. The [history](src/history.rs) keeps up to two minutes of system readings in memory, not past process tables.
 3. **Render.** [Rune](https://github.com/anomalyco/rune) builds the window and handles text, layout and input. The [table](src/view/table.rs) uses Rune's `virtual_rows`: it builds rows for the visible part of the list instead of laying out every process on each scroll. Rune draws the interface through **Metal**, Apple's GPU graphics API. The GPU renders the window; it doesn't sample processes.
 
-See [the native and browser graphics landscape](docs/landscape.md) for how Metal, WebGPU and WGSL fit together. For the current app, see [how rtipp uses Rune](docs/RUNE.md), [the memory investigation](docs/memory/README.md) and [enabled features](Cargo.toml).
+See [the native and browser graphics landscape](docs/landscape.md) for how Metal, WebGPU and WGSL fit together. For the current app, see [how rtipp uses Rune](docs/RUNE.md), [stack profiles and flame graphs](docs/RENDERING.md#native-stack-profiles), [the memory investigation](docs/memory/README.md) and [enabled features](Cargo.toml).
 
 ## Learn Rune by following a keystroke
 

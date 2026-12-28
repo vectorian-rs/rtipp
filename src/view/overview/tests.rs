@@ -21,14 +21,9 @@ fn dots_use_elapsed_time_and_skip_missing_samples() {
         (115, Some(25.), true),
         (120, Some(0.), false),
     ] {
-        history.push(Point {
-            sampled: start + std::time::Duration::from_secs(sec),
-            at: UNIX_EPOCH,
-            gap_before: gap,
-            cores: Box::new([cpu]),
-            gpu_percent: None,
-            rx_tx_bytes_per_sec: None,
-        });
+        let mut c = super::super::tests::capture(sec);
+        c.overview.cores = vec![cpu];
+        history.record(start + std::time::Duration::from_secs(sec), &c, gap);
     }
     let shape = draw(&history);
     let dots = shape.ops.iter().map(|op| {
@@ -64,11 +59,11 @@ fn network_rates_share_one_scale_and_keep_equal_values_visible() {
         .enumerate()
     {
         capture.overview.rates = rates;
-        history.push(Point::new(
+        history.record(
             start + std::time::Duration::from_secs(i as u64 * 3),
             &capture,
             false,
-        ));
+        );
     }
     let dots = network_dots(&MIDNIGHT, &history, 100.);
     let mut segments = dots.ops.iter().map(|op| {
@@ -188,17 +183,17 @@ fn history_layout() {
         };
         capture.overview.gpu.usage = Some(25.);
         let start = std::time::Instant::now();
-        for sec in (0..=120).step_by(3) {
+        for sec in 0..=120 {
             capture.overview.cores[0] = Some(if sec == 30 || (60..90).contains(&sec) {
                 95.
             } else {
                 50.
             });
-            s.history.push(Point::new(
+            s.history.record(
                 start + std::time::Duration::from_secs(sec),
                 &capture,
                 sec == 45,
-            ));
+            );
         }
         s.capture = Some(capture);
         let mut rt = rune::Runtime::new(s, window, (width, height), rune::Env::new(true, 1.));
