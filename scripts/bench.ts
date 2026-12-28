@@ -51,7 +51,7 @@ async function measure(run: number) {
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);
   try {
-    // Place both endpoints between default 3s display updates, not on the 30s tick.
+    // Place both endpoints between default 3s captures, not on the 30s tick.
     const warmupSeconds = 31.5;
     console.error(`Run ${run}/${runs}: leave the default window idle. Warm-up ${warmupSeconds}s + measurement 60s.`);
     await Bun.sleep(warmupSeconds * 1000);

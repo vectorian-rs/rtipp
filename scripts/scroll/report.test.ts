@@ -5,8 +5,8 @@ function trace(mode: string) {
   const lines = ["focus 100 1", "update 1000 200 800", "label 2000 — FPS"];
   for (let seq = 0; seq < 360; seq++) {
     const t = 5_500_000 + Math.round(seq * 1e6 / 60);
-    if (seq % 60 === 30 && mode !== "paused") lines.push(`capture ${t - 500}`);
     if (seq === 30 || seq === 210) {
+      if (mode !== "paused") lines.push(`capture ${t - 500}`);
       if (mode === "live") lines.push(`update ${t - 400} 100 800`);
     }
     lines.push(`draw ${seq} ${t} ${Math.floor(t / 1000) - 5000} ${seq % 10 ? 0 : 5} 500 450 300 200 100 80 10 5`);

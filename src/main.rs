@@ -10,14 +10,12 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 use view::Column;
 
-const TICK: Duration = Duration::from_secs(1);
-
 type Reading = (u64, Result<Capture, String>);
 
 enum Command {
     OpenMonitor,
     Run(Option<u64>),
-    DisplayInterval(Duration),
+    Interval(Duration),
     Inspect {
         version: u64,
         all: bool,
@@ -38,7 +36,7 @@ struct Latest {
 }
 
 impl Latest {
-    fn publish(&mut self, reading: Reading, sampled: Option<Instant>, due: bool) -> bool {
+    fn publish(&mut self, reading: Reading, sampled: Option<Instant>) {
         let (generation, result) = &reading;
         if self.generation != Some(*generation) {
             self.pending.clear();
@@ -51,12 +49,7 @@ impl Latest {
         } else {
             self.gap = true;
         }
-        // Incidental polls during input must not reveal intermediate samples.
-        if !due && self.reading.is_none() {
-            return false;
-        }
         self.reading = Some(reading);
-        true
     }
 }
 
@@ -126,18 +119,13 @@ impl State {
             _ => 3,
         };
         if let Some(tx) = &self.control {
-            let _ = tx.send(Command::DisplayInterval(Duration::from_secs(
-                self.interval_secs,
-            )));
+            let _ = tx.send(Command::Interval(Duration::from_secs(self.interval_secs)));
         }
     }
 
     fn toggle(&mut self) {
         self.paused = !self.paused;
         self.generation += 1;
-        if !self.paused {
-            self.history.expire(Instant::now());
-        }
         if let Some(tx) = &self.control {
             let _ = tx.send(Command::Run((!self.paused).then_some(self.generation)));
         }
@@ -184,7 +172,6 @@ impl State {
             .is_some_and(|(generation, _)| !self.paused && self.generation == *generation);
         if current {
             self.history.append(&mut slot.pending);
-            self.history.expire(Instant::now());
         } else if reading.is_some() {
             slot.pending.clear();
         }
@@ -237,12 +224,34 @@ impl State {
     }
 }
 
-fn display_due(last: &mut Option<Instant>, tick: Instant, interval: Duration) -> bool {
-    if last.is_some_and(|prev| tick.duration_since(prev) < interval) {
-        return false;
-    }
-    *last = Some(tick);
-    true
+fn reschedule(
+    next: Option<Instant>,
+    old: Duration,
+    new: Duration,
+    now: Instant,
+) -> Option<Instant> {
+    next.map(|at| {
+        if at <= now {
+            at
+        } else {
+            (at - old + new).max(now)
+        }
+    })
+}
+
+#[test]
+fn interval_change_keeps_the_last_tick_as_anchor_and_never_resumes() {
+    let t = Instant::now();
+    let secs = Duration::from_secs;
+    assert_eq!(
+        reschedule(Some(t + secs(3)), secs(3), secs(5), t + secs(1)),
+        Some(t + secs(5))
+    );
+    assert_eq!(
+        reschedule(Some(t + secs(10)), secs(10), secs(3), t + secs(6)),
+        Some(t + secs(6))
+    );
+    assert_eq!(reschedule(None, secs(5), secs(10), t), None);
 }
 
 fn setup(s: &mut State, wake: rune::Waker) {
@@ -254,7 +263,6 @@ fn setup(s: &mut State, wake: rune::Waker) {
         let mut generation = 0;
         let mut sampler = Sampler::new();
         let mut next = Some(Instant::now());
-        let mut last_update = None;
         let mut inspection = 0;
         let mut all_paths = false;
         let mut ids = Vec::new();
@@ -273,14 +281,14 @@ fn setup(s: &mut State, wake: rune::Waker) {
                     wake();
                     continue;
                 }
-                Ok(Command::DisplayInterval(duration)) => {
+                Ok(Command::Interval(duration)) => {
+                    next = reschedule(next, interval, duration, Instant::now());
                     interval = duration;
                     continue;
                 }
                 Ok(Command::Run(id)) => {
                     next = id.map(|id| {
                         generation = id;
-                        last_update = None;
                         sampler = Sampler::new();
                         Instant::now()
                     });
@@ -301,28 +309,20 @@ fn setup(s: &mut State, wake: rune::Waker) {
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => {
                     let result = sampler.capture(all_paths, &ids);
-                    let tick = next.unwrap();
-                    let at = tick + TICK;
-                    next = Some(if at <= Instant::now() {
-                        Instant::now() + TICK
-                    } else {
-                        at
-                    });
-                    let due = display_due(&mut last_update, tick, interval);
+                    let at = next.unwrap() + interval;
+                    let now = Instant::now();
+                    next = Some(if at <= now { now + interval } else { at });
                     match result {
-                        Ok((capture, paths)) => (Some((Ok(capture), due)), Some(paths)),
-                        Err(error) => (Some((Err(error), due)), None),
+                        Ok((capture, paths)) => (Some(Ok(capture)), Some(paths)),
+                        Err(error) => (Some(Err(error)), None),
                     }
                 }
             };
             let mut slot = latest.lock().unwrap();
-            let from_capture = reading.is_some();
-            if let Some((result, due)) = reading
-                && !slot.publish((generation, result), sampler.last, due)
-            {
-                continue;
+            slot.paths_from_capture = reading.is_some();
+            if let Some(result) = reading {
+                slot.publish((generation, result), sampler.last);
             }
-            slot.paths_from_capture = from_capture;
             slot.paths = paths.map(|paths| (inspection, paths));
             drop(slot);
             wake();

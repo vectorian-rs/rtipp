@@ -12,9 +12,7 @@ fn interval_cycles_without_resuming_or_resetting_the_sampler() {
         s.cycle_interval();
         assert_eq!(s.paused, paused);
         assert_eq!(s.interval_secs, seconds);
-        assert!(
-            matches!(rx.try_recv(), Ok(crate::Command::DisplayInterval(d)) if d.as_secs() == seconds)
-        );
+        assert!(matches!(rx.try_recv(), Ok(crate::Command::Interval(d)) if d.as_secs() == seconds));
         assert!(rx.try_recv().is_err());
         assert_eq!(s.generation, 0);
     }
@@ -362,7 +360,7 @@ fn gpu_view_shows_system_samples_and_separate_process_context() {
             "0.0%",
             "100.0%",
             "40.0%",
-            "Last 2 min",
+            "History",
         ] {
             let [x, _, w, _] = elements
                 .iter()

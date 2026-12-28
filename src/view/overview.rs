@@ -1,20 +1,25 @@
 use super::*;
 use crate::history::{History, Point};
 
+fn positions(history: &History) -> impl Iterator<Item = (f32, &Point)> {
+    // Right-align the newest reading. Time changes the rate of arrival, not the pitch.
+    let mut x = 122. - history.width as f32;
+    history.iter().enumerate().map(move |(i, point)| {
+        x += if i > 0 && point.gap_before { 2. } else { 1. };
+        (x, point)
+    })
+}
+
 fn trace(
     history: &History,
     color: Color,
     diameter: f32,
     value: impl Fn(&Point) -> Option<f32>,
 ) -> rune::Shape {
-    let Some(last) = history.iter().next_back() else {
-        return rune::Shape::new();
-    };
     // Inset the endpoints so the first and newest dots aren't clipped.
     let mut shape = rune::Shape::with_capacity(history.iter().len()).view_box(124., 19.);
-    for point in history.iter() {
+    for (x, point) in positions(history) {
         let Some(v) = value(point) else { continue };
-        let x = 122. - (last.sampled - point.sampled).as_secs_f32();
         let y = 17. - 15. * (v / 100.).clamp(0., 1.);
         shape = shape.segment([x, y], [x, y], diameter, rune::LineCap::Round, color);
     }
@@ -22,7 +27,7 @@ fn trace(
 }
 
 fn chart(p: &Palette, name: &str, dots: rune::Shape) -> El {
-    let description = format!("{name}, last 2 minutes");
+    let description = format!("{name}, up to {} samples", crate::history::LIMIT);
     rune::canvas(dots)
         .w_full()
         .h(19.)
@@ -265,14 +270,10 @@ fn capacity(p: &Palette, mut card: El, values: Option<[u64; 3]>) -> El {
 
 fn network_dots(p: &Palette, history: &History, peak: f64) -> rune::Shape {
     let mut dots = rune::Shape::with_capacity(history.iter().len() * 2).view_box(124., 32.);
-    let Some(last) = history.iter().next_back() else {
-        return dots;
-    };
-    for point in history.iter() {
+    for (x, point) in positions(history) {
         let Some((rx, tx)) = point.rx_tx_bytes_per_sec else {
             continue;
         };
-        let x = 122. - (last.sampled - point.sampled).as_secs_f32();
         // Leave a dot radius on either side of zero, including when both rates are idle.
         for (y, color) in [
             (14. - 12. * (rx / peak) as f32, p.receive),
@@ -460,7 +461,7 @@ fn gpu_view(p: &Palette, info: &crate::sample::Overview, history: &History, heig
                 .child(small(percent(value), p.text)),
         );
     }
-    let stats = stats.child(small("Last 2 min", p.muted)).help(format!(
+    let stats = stats.child(small("History", p.muted)).help(format!(
         "Min, max and arithmetic mean of {count} available GPU readings"
     ));
     row().w_full().px(16.).pt(8.).child(

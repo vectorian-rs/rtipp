@@ -5,8 +5,7 @@
 ## What runs when
 
 ```text
-1 s                             Sampler::capture → pending system history
-3 / 5 / 10 s                    Latest { newest table, history, paths } → wake
+3 / 5 / 10 s                    Sampler::capture → Latest { newest table, history, paths } → wake
                                  ↓
 UI event / poll                 validate generation, apply, reorder if needed
                                  ↓
@@ -33,7 +32,7 @@ Each unique directory in `target/profile/` contains:
 
 Use [Brendan Gregg's flame graph approach](https://www.brendangregg.com/blog/2024-10-29/ai-flame-graphs.html) to locate a candidate stack, change one thing, then repeat. Unlike [GPU flame graphs](https://www.brendangregg.com/blog/2025-05-01/doom-gpu-flame-graphs.html), Metal calls here are host work only. Use Instruments Metal System Trace for GPU scheduling, `mise run scroll` for presentation timing, and `mise run bench` for repeated release measurements. A short profile is not a release benchmark.
 
-### First one-second sampling comparison
+### One-second sampling experiment (historical)
 
 M1 Max, macOS 15.7.7, AC, Low Power Mode off, Rust 1.99.1. One run each, 30 s untraced then 30 s sampled, default three-second display updates. Baseline `0720dc8` versus the working tree with one-second collection. Digest prefixes identify the diagnostic executables.
 
@@ -61,7 +60,7 @@ macOS 15.7.7, AC, Low Power Mode off. Median thread CPU ms per capture; the last
 | 18 | 16.85 | 11.95 | 0.81 | 3.99 | 16.05 |
 | 12 | 14.16 | 11.57 | 0.85 | 2.54 | 13.07 |
 
-In the separate full-only traces, `disk_bytes` accounted for 139/215 and 119/176 `__proc_info` observations; `task_info` accounted for the other 76 and 57. But the disk CPU differences included negative pairs in both runs. The hottest wall stack alone is a poor estimate of recoverable CPU. Even the no-disk case exceeds the whole app's 5 ms/s idle CPU budget at one capture per second. Test process enumeration and task reads together before tuning chart rendering. A slower process cadence would change semantics and needs a separate decision.
+In the separate full-only traces, `disk_bytes` accounted for 139/215 and 119/176 `__proc_info` observations; `task_info` accounted for the other 76 and 57. But the disk CPU differences included negative pairs in both runs. The hottest wall stack alone is a poor estimate of recoverable CPU. Even the no-disk case exceeds the whole app's 5 ms/s idle CPU budget at one capture per second. Test process enumeration and task reads together before tuning chart rendering. The app subsequently returned to 3/5/10-second collection, with one chart slot per sample. The isolated diagnostic deliberately retains its one-second stress schedule.
 
 ## What to borrow
 

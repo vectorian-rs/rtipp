@@ -8,7 +8,7 @@ fn network_rates_use_binary_units() {
 }
 
 #[test]
-fn dots_use_elapsed_time_and_skip_missing_samples() {
+fn dots_keep_equal_spacing_across_3_5_10_seconds_and_leave_gaps() {
     let mut history = History::default();
     let draw = |h: &History| trace(h, Color::WHITE, 1.8, |pt| pt.cores[0]);
     assert!(draw(&history).ops.is_empty());
@@ -25,6 +25,11 @@ fn dots_use_elapsed_time_and_skip_missing_samples() {
         c.overview.cores = vec![cpu];
         history.record(start + std::time::Duration::from_secs(sec), &c, gap);
     }
+    assert!(
+        positions(&history)
+            .map(|(x, _)| x)
+            .eq([116., 117., 118., 119., 121., 122.])
+    );
     let shape = draw(&history);
     let dots = shape.ops.iter().map(|op| {
         let rune::shape::Op::Segment {
@@ -39,7 +44,13 @@ fn dots_use_elapsed_time_and_skip_missing_samples() {
         assert_eq!(a, b);
         *a
     });
-    assert!(dots.eq([[2., 17.], [5., 2.], [20., 9.5], [117., 13.25], [122., 17.]]));
+    assert!(dots.eq([
+        [116., 17.],
+        [117., 2.],
+        [119., 9.5],
+        [121., 13.25],
+        [122., 17.]
+    ]));
 }
 
 #[test]
@@ -72,7 +83,7 @@ fn network_rates_share_one_scale_and_keep_equal_values_visible() {
         };
         (*a, *b)
     });
-    for xy in [[119., 14.], [119., 18.], [122., 2.], [122., 24.]] {
+    for xy in [[121., 14.], [121., 18.], [122., 2.], [122., 24.]] {
         assert_eq!(segments.next(), Some((xy, xy)));
     }
     assert!(segments.next().is_none());
@@ -209,7 +220,7 @@ fn history_layout() {
         let graphs = elements.iter().filter(|e| {
             e.label
                 .as_deref()
-                .is_some_and(|s| s.ends_with("last 2 minutes"))
+                .is_some_and(|s| s.ends_with("up to 121 samples"))
         });
         assert_eq!(graphs.clone().count(), count, "{width}x{height}");
         for graph in graphs {

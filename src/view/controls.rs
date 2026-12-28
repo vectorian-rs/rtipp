@@ -116,7 +116,7 @@ pub(super) fn titlebar(p: &Palette, s: &State, inset: f32, width: f32) -> El {
             button(p, p.elevated)
                 .key("interval")
                 .label(format!(
-                    "Refresh display every {} seconds. Sample every second. Cycle interval",
+                    "Sample every {} seconds. Cycle interval",
                     s.interval_secs
                 ))
                 .w(60.0)
