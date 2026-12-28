@@ -22,6 +22,11 @@ description = "Measure idle resources then sample native wall stacks: [seconds p
 env = { MACOSX_DEPLOYMENT_TARGET = "15.0" }
 run = "bun scripts/profile/run.ts"
 
+[tasks."profile:sampler"]
+description = "Compare sampler thread CPU and collect named full-capture stacks: [rounds, multiple of 6]"
+env = { MACOSX_DEPLOYMENT_TARGET = "15.0" }
+run = "bun scripts/profile/sampler.ts"
+
 [tasks.bench]
 description = "Measure three sequential idle runs (set BUILD_REVISION for the supplied release build)"
 run = "bun scripts/bench.ts target/aarch64-apple-darwin/release/rtipp 3"

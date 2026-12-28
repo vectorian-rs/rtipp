@@ -20,6 +20,17 @@ test("wall stacks preserve self samples, aggregate equal branches and separate w
   expect(r.excludedWaitLeaves).toEqual([["mach_msg2_trap",2]]);
 });
 
+test("rank the nearest sampler frame once, independent of probe name and libc wrappers", () => {
+  const capture = "<rtipp_sampler_abc::sample::Sampler>::capture";
+  const r = summarize([
+    {frames: [capture, "rtipp_sampler_abc::sample::disk_bytes", "__proc_info"], count: 7},
+    {frames: [capture, "rtipp::sample::task_info", "proc_pidinfo", "__proc_info"], count: 4},
+    {frames: [capture, "mach_msg2_trap"], count: 8},
+    {frames: ["rtipp::setup", "__proc_info"], count: 2},
+  ]);
+  expect(r.nearestSamplerFrames).toEqual([["rtipp::sample::disk_bytes",7],["rtipp::sample::task_info",4]]);
+});
+
 test("inconsistent or incomplete captures are not profiles", () => {
   expect(() => stacks(raw.replace("6 paint", "16 paint"))).toThrow();
   expect(() => stacks(raw.split("Binary Images:")[0])).toThrow();

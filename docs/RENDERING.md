@@ -44,6 +44,25 @@ M1 Max, macOS 15.7.7, AC, Low Power Mode off, Rust 1.99.1. One run each, 30 s un
 
 Both exceed the 0.5% idle goal. In the second profile, 121 observations explicitly include `proc_pidinfo` above `__proc_info`; 207 reach the leaf from the optimized worker without a visible intermediate caller. Don't assign those to a particular API. Next isolate per-process reads versus system telemetry with the same display cadence. No conclusions about power, long-term memory growth or scroll smoothness from this pair.
 
+### From hot stacks to measurable changes
+
+Use `mise run profile:sampler -- 18` to test whether hot process reads are worth changing. This is a separate optimized copy under `target/profile/sampler-*`, without a Rune window. Only that copy prevents inlining at `capture`, `process_rows`, `task_info` and `disk_bytes`. This preserves callers even when the kernel leaf is identical. In `summary.json`, `nearestSamplerFrames` counts each non-wait stack with a visible sampler frame once, at its deepest such frame. Missing frames stay unattributed. Use `stacks.folded` to check the actual callers, not just percentages.
+
+1. Measure thread CPU for capture and disposal without tracing. Compare full collection, no per-process disk reads, and system only (no process enumeration, rows or path resolution). The last two intentionally omit data; neither is a shipping optimization. Use one capture per second. Back-to-back scans favored the second scan in the pilot. Run all six mode orders with one unmeasured baseline capture per block. The argument is the number of measured captures **per mode**, a multiple of six. `cpu.json` records nanoseconds by mode, plus min/median/max milliseconds. Deltas subtract matched positions in the same order block, not simultaneous samples or differences of medians.
+2. In a separate process, collect full-only wall stacks for the requested number of seconds. Check whether the named frames agree with the untraced CPU experiments. The probe changes code generation; don't substitute its timings for the shipping app's.
+3. Test a behavior-preserving candidate against the original using `mise run profile` and repeated release benchmarks. Preserve counter baselines, verified PID identity, unavailable values and chart density. Use fixed-work Rune checks for presentation changes, not sampler timings.
+
+#### M1 Max sampler results at `48f1c20` with the diagnostic copy
+
+macOS 15.7.7, AC, Low Power Mode off. Median thread CPU ms per capture; the last two columns are medians of matched differences.
+
+| Samples per mode | Full | Without disk | System only | Full − without disk | Full − system only |
+|---:|---:|---:|---:|---:|---:|
+| 18 | 16.85 | 11.95 | 0.81 | 3.99 | 16.05 |
+| 12 | 14.16 | 11.57 | 0.85 | 2.54 | 13.07 |
+
+In the separate full-only traces, `disk_bytes` accounted for 139/215 and 119/176 `__proc_info` observations; `task_info` accounted for the other 76 and 57. But the disk CPU differences included negative pairs in both runs. The hottest wall stack alone is a poor estimate of recoverable CPU. Even the no-disk case exceeds the whole app's 5 ms/s idle CPU budget at one capture per second. Test process enumeration and task reads together before tuning chart rendering. A slower process cadence would change semantics and needs a separate decision.
+
 ## What to borrow
 
 | Source | Useful mechanism | Limit for rtipp |

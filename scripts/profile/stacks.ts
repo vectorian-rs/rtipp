@@ -36,6 +36,7 @@ const rank = (counts: Map<string, number>) => [...counts].sort((a,b) => b[1] - a
 
 export function summarize(leaves: Stack[]) {
   const waits = new Map<string, number>(), self = new Map<string, number>(), paths = new Map<string, number>();
+  const callers = new Map<string, number>();
   let total = 0, shown = 0;
   for (const { frames, count } of leaves) {
     const leaf = frames.at(-1)!;
@@ -45,11 +46,17 @@ export function summarize(leaves: Stack[]) {
       continue;
     }
     shown += count;
+    // Attribute each observation once; a generic worker frame isn't a sampler call site.
+    const caller = frames.findLast(f => /^<?rtipp(?:_sampler_\w+)?::sample::/.test(f));
+    if (caller) {
+      const key = caller.replaceAll(/rtipp_sampler_\w+::/g, "rtipp::");
+      callers.set(key, (callers.get(key) ?? 0) + count);
+    }
     self.set(leaf, (self.get(leaf) ?? 0) + count);
     const path = frames.map(f => f.replaceAll(";", ",")).join(";");
     paths.set(path, (paths.get(path) ?? 0) + count);
   }
-  return { total, shown, excludedWaitLeaves: rank(waits), hottestLeaves: rank(self).slice(0,20), paths: rank(paths) };
+  return { total, shown, nearestSamplerFrames: rank(callers), excludedWaitLeaves: rank(waits), hottestLeaves: rank(self).slice(0,20), paths: rank(paths) };
 }
 
 function svg(paths: [string,number][], shown: number) {
