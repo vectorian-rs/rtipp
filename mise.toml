@@ -17,6 +17,15 @@ run = [
   ''',
 ]
 
+[tasks."performance:snapshot"]
+description = "Record native diagnostic: baseline|candidate [seconds] [runs]"
+env = { MACOSX_DEPLOYMENT_TARGET = "15.0" }
+run = "bun scripts/profile/snapshot.ts"
+
+[tasks."performance:compare"]
+description = "Compare local baseline and candidate snapshots"
+run = "bun scripts/profile/compare.ts"
+
 [tasks.profile]
 description = "Measure idle resources then sample native wall stacks: [seconds per phase]"
 env = { MACOSX_DEPLOYMENT_TARGET = "15.0" }

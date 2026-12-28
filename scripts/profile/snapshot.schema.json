@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "rtipp.performance.v1",
+  "type": "object",
+  "required": ["schema", "revision", "sha256", "utc", "context", "runs", "profile"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const":"rtipp.performance.v1"},
+    "revision": {"type":"string","pattern":"^[a-f0-9]{40}$"},
+    "sha256": {"type":"string","pattern":"^[a-f0-9]{64}$"},
+    "utc": {"type":"string","format":"date-time"},
+    "context": {
+      "type":"object",
+      "required":["chip","macOS","rust","power","arch","instruments","workload","seconds","repeats","warmupMs","smoke","probe"],
+      "properties":{
+        "chip":{"type":"string"}, "macOS":{"type":"string"}, "rust":{"type":"string"},
+        "power":{"type":"object","required":["powerSource","lowPowerMode"],"properties":{"powerSource":{"type":"string"},"lowPowerMode":{"type":["integer","null"]}}},
+        "arch":{"const":"arm64"}, "instruments":{"type":"string"}, "workload":{"type":"string"},
+        "seconds":{"type":"integer","minimum":6,"maximum":60,"multipleOf":3},
+        "repeats":{"type":"integer","minimum":3,"maximum":20}, "warmupMs":{"const":4500},
+        "smoke":{"type":"boolean"},"probe":{"type":"string"}
+      }
+    },
+    "runs":{"type":"array","minItems":3,"maxItems":20,"items":{
+      "type":"object","required":["ms","cpuPercent","rssBytes","footprintBytes","encoded","ops"],
+      "properties":{
+        "ms":{"type":"number","exclusiveMinimum":0},"cpuPercent":{"type":"number","minimum":0},
+        "rssBytes":{"$ref":"#/$defs/positive"},"footprintBytes":{"$ref":"#/$defs/positive"},"encoded":{"$ref":"#/$defs/positive"},
+        "ops":{"type":"object","required":["processLoop","capture","redraw"],"additionalProperties":{"$ref":"#/$defs/operation"}}
+      }
+    }},
+    "profile":{"type":"object","required":["samples","self","inclusive","paths","subsystems","stages"],"properties":{
+      "samples":{"$ref":"#/$defs/positive"},"self":{"$ref":"#/$defs/ranking"},"inclusive":{"$ref":"#/$defs/ranking"},
+      "paths":{"$ref":"#/$defs/ranking"},"subsystems":{"$ref":"#/$defs/ranking"},
+      "stages":{"type":"object","required":["Host"],"minProperties":2,"additionalProperties":{"type":"object","required":["count","ns"],"properties":{"count":{"$ref":"#/$defs/positive"},"ns":{"$ref":"#/$defs/positive"}}}}
+    }}
+  },
+  "$defs":{
+    "positive":{"type":"integer","minimum":1},
+    "ranking":{"type":"array","minItems":1,"items":{"type":"array","minItems":2,"maxItems":2,"prefixItems":[{"type":"string"},{"$ref":"#/$defs/positive"}]}},
+    "operation":{"type":"object","required":["calls","units","ns","alloc","realloc","free","requestedBytes"],"properties":{"calls":{"$ref":"#/$defs/positive"},"units":{"$ref":"#/$defs/positive"}},"additionalProperties":{"type":"integer","minimum":0}}
+  }
+}
