@@ -1,10 +1,11 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 pub struct Fps {
     pub label: rune::LiveText,
+    viewport: Rc<Cell<[f32; 2]>>,
     latest: Rc<Cell<Option<(Instant, u32)>>>,
     deadline: Option<Instant>,
 }
@@ -13,6 +14,7 @@ impl Default for Fps {
     fn default() -> Self {
         Self {
             label: rune::LiveText::new("— FPS"),
+            viewport: Rc::default(),
             latest: Rc::default(),
             deadline: None,
         }
@@ -20,6 +22,42 @@ impl Default for Fps {
 }
 
 impl Fps {
+    pub fn watch(&self, axis: usize) -> impl Fn(rune::ScrollPos) + use<> {
+        let viewport = self.viewport.clone();
+        move |pos| {
+            let mut offset = viewport.get();
+            offset[axis] = pos.offset[axis];
+            viewport.set(offset);
+        }
+    }
+
+    pub fn frames(
+        &self,
+    ) -> (
+        impl Fn(u64) + use<>,
+        impl FnMut(u64, Option<Instant>) + use<>,
+    ) {
+        let viewport = self.viewport.clone();
+        let pending = Rc::new(RefCell::new(VecDeque::new()));
+        let drawn = pending.clone();
+        let encoded = move |seq| drawn.borrow_mut().push_back((seq, viewport.get()));
+        let mut visible = None;
+        let mut count = self.counter();
+        let presented = move |seq, at| {
+            // Rune delivers drawn frames in submission order, including discarded frames.
+            let Some((id, offset)) = pending.borrow_mut().pop_front() else {
+                return;
+            };
+            debug_assert_eq!(id, seq);
+            if let Some(at) = at
+                && visible.replace(offset).is_some_and(|old| old != offset)
+            {
+                count(at);
+            }
+        };
+        (encoded, presented)
+    }
+
     pub fn counter(&self) -> impl FnMut(Instant) + use<> {
         let latest = self.latest.clone();
         let label = self.label.clone();
@@ -31,7 +69,7 @@ impl Fps {
                 if now <= last {
                     return;
                 }
-                if now - last > Duration::from_millis(250) {
+                if now - last >= Duration::from_secs(1) {
                     frames.clear();
                     published = None;
                     sparse_since = None;
@@ -82,6 +120,55 @@ impl Fps {
             self.label.set(format!("Last {rate}"));
         }
     }
+}
+
+#[test]
+fn only_displayed_viewport_changes_count() {
+    let mut fps = Fps::default();
+    let (encoded, mut presented) = fps.frames();
+    let start = Instant::now();
+    let mut pos = rune::ScrollPos::default();
+    for i in 0..12 {
+        fps.watch(1)(pos);
+        encoded(i);
+        presented(i, Some(start + Duration::from_millis(i * 8)));
+    }
+    assert_eq!(&*fps.label.get(), "— FPS");
+    for i in 0..10 {
+        pos.offset[1] = (i / 2 + 1) as f32;
+        fps.watch(1)(pos);
+        encoded(i + 12);
+    }
+    for i in 0..10 {
+        presented(i + 12, Some(start + Duration::from_millis(100 + i * 10)));
+    }
+    assert_eq!(&*fps.label.get(), "50 FPS");
+    pos.offset[0] = 4.;
+    fps.watch(0)(pos);
+    encoded(22);
+    presented(22, None);
+    pos.offset[0] = 0.;
+    fps.watch(0)(pos);
+    for i in 23..50 {
+        encoded(i);
+        presented(i, Some(start + Duration::from_millis(i * 20)));
+    }
+    fps.poll(
+        start + Duration::from_millis(1180),
+        &mut rune::Tx::default(),
+    );
+    assert_eq!(&*fps.label.get(), "Last 50");
+}
+
+#[test]
+fn sustained_two_fps_is_not_idle() {
+    let fps = Fps::default();
+    let mut frame = fps.counter();
+    let start = Instant::now();
+    for i in 0..=6 {
+        frame(start + Duration::from_millis(i * 500));
+    }
+    assert_eq!(&*fps.label.get(), "2 FPS");
 }
 
 #[test]
