@@ -319,7 +319,7 @@ fn setup(s: &mut State, wake: rune::Waker) {
 
 fn main() {
     let state = State::new();
-    let mut presented = state.fps.counter();
+    let (encoded, mut presented) = state.fps.frames();
     AppSpec {
         setup: Some(setup),
         poll: Some(|s, _, tx| {
@@ -332,11 +332,12 @@ fn main() {
         ..AppSpec::new("rtipp", (1160.0, 740.0), State::new, view::window)
     }
     .with_state(state)
-    .on_frame_presented(move |frame| {
-        if let Some(at) = frame.presented_at() {
-            presented(at);
+    .on_frame_encoded(move |frame| {
+        if frame.outcome() == rune::FrameOutcome::Drawn {
+            encoded(frame.seq());
         }
     })
+    .on_frame_presented(move |frame| presented(frame.seq(), frame.presented_at()))
     .color_scheme(rune::ColorScheme::Dark)
     .titlebar(rune::Titlebar::new(view::TITLE_HEIGHT))
     .tab_visits_controls(true)

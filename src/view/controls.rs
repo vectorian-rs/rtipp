@@ -90,7 +90,13 @@ pub(super) fn titlebar(p: &Palette, s: &State, inset: f32, width: f32) -> El {
                             .color(Color::srgb(p.text)),
                     ),
             )
-            .child(row().w(1.).h(21.).fill(Color::srgb(p.border)));
+            .child(
+                row()
+                    .key("title-divider")
+                    .w(1.)
+                    .h(21.)
+                    .fill(Color::srgb(p.border)),
+            );
     }
     bar = bar.child(metric_selector(p, s, available));
     if available >= 830.0 {
@@ -101,7 +107,7 @@ pub(super) fn titlebar(p: &Palette, s: &State, inset: f32, width: f32) -> El {
                 .w(57.)
                 .font(TextStyle::new(12., 450.).features("'tnum' 1"))
                 .color(Color::srgb(p.muted))
-                .help("Frames per second during motion. Last shows the most recent rate at rest."),
+                .help("Presented frames per second while scrolling. Last shows the most recent rate at rest."),
         );
     }
     bar.child(row().w(7.0).h(7.0).radius(3.5).fill(Color::srgb(color)))

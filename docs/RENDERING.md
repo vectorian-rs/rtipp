@@ -60,6 +60,67 @@ A row builder call isn't necessarily a unique row. Runtime includes other work, 
 4. **Only if measured**, shorten lock scope by moving retired values out before dropping them. Don't substitute `try_lock` without guaranteed redelivery. Move derived work to the existing worker only if it is expensive and independent of interactive state; asynchronous sorting needs versioning and must not make typing wait on OS reads.
 5. **Leave presentation to Rune.** Its [automatic drawable policy](https://github.com/anomalyco/rune/blob/fdd556d06cf154b9c5667f1b04d272b6dcada424/crates/rune-host/src/window/surface/launch_drawables.rs) can promote from two to three under motion. Forcing two may reduce throughput. [Independent presentation](https://github.com/anomalyco/rune/blob/fdd556d06cf154b9c5667f1b04d272b6dcada424/crates/rune-present/src/content.rs) is an opt-in single-direct-layer pose path, not a general virtual-table renderer. It cannot populate unseen rows or re-sort them. Stage instrumentation itself disables that path, so don't benchmark it using those hooks.
 
+## Headless integration check
+
+Use `mise run agent:all` to run the scroll report tests and these checks **sequentially**. Let builds and other benchmarks finish first. The suite does not launch a native window. Individual commands:
+
+| Command | Checks |
+|---|---|
+| `mise run agent` | Pointer, wheel, keyboard selection and viewport geometry |
+| `mise run agent:a11y` | Focus, Tree disclosures and visible keyboard selection at normal and maximum zoom |
+| `mise run agent:interaction` | Hover on/off, scrolling, jumps, reversals, edges, selection and Tree; 120 fixed steps each |
+| `mise run agent:refresh -- 700 current` | [R0–R9 and scroll control](../scripts/agent/refresh.md), including allocations. The suite also runs `legacy` and `version` at 700 rows. |
+| `mise run scroll:work` | Fixed displacement, value-only and reordered updates with default and reduced overscan |
+
+Native only: `mise run scroll` measures presentations; `mise run agent:refresh -- 700 current native` profiles refresh stages with an exposed window. Do not compare runtime frames to native presentations. Neither headless accessibility trees nor stage timings replace a VoiceOver walkthrough.
+
+Run `mise run agent` to replay pointer moves, a 340 pt wheel input and keyboard selection on 2,000 invented rows. The isolated debug copy enables Rune tooling, replaces the sampler setup and seeds both state constructors. It checks contiguous visible rows, expected identities, selection in the accessibility tree and Rune warnings at four virtual times. The printed local directory contains the input script, trees and final replay trace. The shipping build is unchanged.
+
+This is a functional check. Rune can force diagnostic frames at rest, and the virtual clock does not measure display cadence. Use `mise run scroll:work` for fixed-work CPU and counts, and the native application for presentation gaps, idle redraws and VoiceOver.
+
+### Combined handoff check
+
+The toolbar counts presentations with a changed horizontal or vertical table offset. Rune's encoded and presented callbacks match by sequence, so a later input cannot change an earlier frame's offset. The queue retains at most 32 drawn offsets; discarded frames do not change the last visible offset. The native scroll report still counts **all** presentations. The earlier timestamp-only replay below predates this distinction.
+
+With the smaller overscan and stack keys together, the 700-row runtime fixture built 19 rows and formatted 152 fields for 13 visible rows on identical and offscreen-only updates (22/176 on the worker's original base). R6 with five-digit PIDs used 401 vs 1,801 Rust allocation requests and 20,578 vs 37,378 requested bytes for stack vs legacy keys. Version hashing removed key callbacks but not row builds or allocations. These are not retained bytes or a demonstrated CPU speedup.
+
+One optimized 120-step pointer check took 162.3 ms of thread CPU crossing rows vs 2.26 ms with row hover disabled, both with zero commits, rebuilds and row constructions. This isolates a cost associated with hover, not its exact rendering stage. Hover remains enabled; the control is diagnostic only.
+
+## Repeating the foreground comparison
+
+Run `bun test scripts/scroll` for the report checks. For the native run, quit rtipp, finish other builds, use AC with Low Power Mode off, and run `mise run scroll`. Leave the Mac unlocked and the default 1160×740 pt window exposed and untouched for about four minutes after compilation. Don't switch Spaces or move the window. No Accessibility permission is needed. The task builds an instrumented copy under `target/scroll-XXXXXX/`, not the shipping app. Each source insertion requires exactly one match. A unique Cargo binary target prevents reuse of an earlier copy. Keep the local settings, per-launch traces and JSON together; do not share live process data.
+
+Three rounds rotate five independent launches: Rune defaults with live updates (`baseline`), reduced overscan with live updates (`live`), normal pause (`paused`), collection continuing without publication (`collect`), and live updates with the FPS counter disconnected but its space reserved (`no-fps`). Compare baseline to live for overscan; compare the other three to live for attribution. Pause and withholding start after four seconds. The probe requests 1,000 pt/s for seven seconds; the report uses presentations from 5.5 to 11.5 seconds after initialization. The probe alone schedules diagnostic wakes. It records counts, not process names, paths or identities.
+
+The runner checks power, lock, other builds, main display scale and maximum Hz at launch boundaries. Native focus events, presentation coverage, observed table offsets and expected capture/update counts gate each window. A failure stops the series; inspect the trace, especially any gap over 250 ms, rather than silently dropping a possible stall. These checks cannot prove full exposure or exclude interference between checks. Inspect process counts and host conditions before comparing runs.
+
+- Presentation intervals and redraw-end-to-presentation delays are in ms. The latter is not input latency. The report joins presentations to the last draw attempt for that sequence. It separates frames containing a UI update from other frames with row builds and reports nested stage times separately. An absent stage contributes zero observed time, not proof the underlying work was free. `label` records changed Rune LiveText at draw time, not a screenshot or proof of display.
+- CPU is percent of one core over an approximately aligned six-second host interval measured from process spawn. CPU ms per viewport change is approximate. RSS and footprint are endpoint bytes, not idle memory. Compare medians and ranges; don't infer power, actual trackpad latency or GPU time from this script.
+
+### Overscan candidate
+
+The pinned [implementation](https://github.com/anomalyco/rune/blob/fdd556d06cf154b9c5667f1b04d272b6dcada424/crates/rune-el/src/el/virtual_list.rs#L340-L358) uses 0.75 viewport per side with a 0.35 edge, despite older builder prose. The candidate uses 0.5 and 0.1: same nominal 0.4 travel between refills, less margin on fast reversals. In the 2,000-row Rune test at 1160×740, the first midpoint jump settled with 32 → 26 mounted process rows and 738 → 630 layout nodes. Cumulative commits after jumps to indices 1000, 1980, 20 and 1000 were 20 → 9. `VirtualFill::Lazy` didn't further reduce those counts and was omitted. These are headless work counts, **not** speed or power results. Check fast reversals, keyboard navigation and VoiceOver on hardware before accepting the smaller margin.
+
+## Fixed work and native cross-check · PR #18
+
+`mise run scroll:work` runs the optimized instrumented copy **without a native window**. Quit other builds first. It alternates defaults (A) and the smaller overscan (B) in AB/BA/AB pairs, with fresh Rune runtimes at 1160×740, 2× and 2,000 invented processes. Start 10,000 pt down the table, warm up for 30 frames, then drive exactly one frame per input. The scroll case sends 360 wheel steps of 8 pt. The other cases apply 32 captures each, changing values in fixed CPU order or rotating that order by 17 positions each time. Input construction is outside the measurement; application, retirement of old data, sorting and Rune frame work are inside it. The fixture checks distance, final order and that commits and row builds occurred.
+
+Use the operation counts first. `CLOCK_THREAD_CPUTIME_ID` measures CPU consumed on the calling thread, not elapsed time waiting for scheduling, the sampler, other threads, Metal or the display. Frequencies, core placement and instrumentation can still change CPU cost. Node counts are end snapshots, not total visits. Neither a fixed simulation step nor the CPU times below are FPS.
+
+| Fixed workload | Row builds A → B | Commits A → B | Final layout nodes A → B | Median total thread ms A → B (range) |
+| --- | ---: | ---: | ---: | ---: |
+| 2,880 pt scroll | 80 → 80 | 80 → 80 | 650 → 542 | 175.3 (175.2–183.8) → 155.2 (154.3–155.5) |
+| Values only | 1,024 → 832 | 32 → 32 | 740 → 632 | 90.2 (89.5–93.2) → 85.6 (83.1–86.3) |
+| Reordered | 1,152 → 1,024 | 32 → 32 | 812 → 740 | 148.3 (147.0–148.9) → 140.7 (140.1–145.5) |
+
+First three pairs on M1 Max, macOS 15.7.7. A second three pairs with stricter workload assertions repeated the counts; median total thread ms were 177.9 → 155.5, 89.9 → 84.4 and 146.4 → 142.7 respectively. The smaller buffer reduced work per refresh, not the number of refresh commits. Reordering remained more expensive than changing values. No additional application thread, row cache, delayed adoption or change in sampler cadence is justified by these data.
+
+### What the user can see
+
+- [15 foreground launches](https://github.com/vectorian-rs/rtipp/pull/18#issuecomment-8148917430) at `8aed42a`, before the FPS change: median presentations/s 104.2 → 105.0, with overlapping ranges. Each setting had one gap >33 ms across its three live windows. Ordinary mount runtime p95 improved, but the median slower refresh runtime per launch went from 12.81 to 19.50 ms (only two updates per launch). Lower fixed-work CPU does **not** establish a smoother refresh or lower power.
+- In a separate trackpad trace, grouping wheel events ≤50 ms apart into bursts lasting ≥500 ms gave five bursts, three with gaps >33 ms. Six such gaps in total, worst 41.67 ms. None of the frames ending these gaps built rows; five changed the vertical offset by at most one point. These included near-stationary input, not six proven visible stalls. Earlier frames and presentation scheduling can also matter. Check the [0.1.0 goals](PLAN.md#working-bounds-and-stopping-rules) with real input, not only the script.
+- Replaying the same 1,778 presentation timestamps through both counters produced five changes to 15–17 FPS before and none after. Three followed ~208 ms gaps. Four intervals spanning more than the rolling window now need another window of sparse presentations before publication. This distinguishes isolated gaps from sustained low cadence without a minimum FPS. It delays slow readings and is still a timestamp heuristic, not gesture detection. A synthetic 80 ms cadence still reports 13 FPS. Replay is not a native verification of the new label.
+
 ## Decision rule
 
 At 120 Hz a nominal interval is 8.33 ms; at 60 Hz it's 16.67 ms. [Apple's roughly 5 ms main-thread guideline](https://developer.apple.com/documentation/xcode/improving-app-responsiveness) is a diagnostic target, not a guarantee. Report p95/p99 and maximum intervals, [hitch time per second](https://developer.apple.com/videos/play/wwdc2020/10077/), and input-to-visible latency, not just average FPS. Use actual expected presentation deadlines when available, not a universal 8.33 ms threshold on an adaptive display.

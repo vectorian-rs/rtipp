@@ -2,7 +2,7 @@
 
 ## Assignments
 
-**Integrated on main.** Both workers have handed off. No active implementation assignments. PM owns native verification, controlled benchmarks and release review.
+**PR #18 integration.** Both workers handed off: `c380e81` (interaction, scrolling FPS and keyboard checks) and `22bf3cb` (refresh work and PID keys). PM owns the combined [headless suite](RENDERING.md#headless-integration-check), native verification and release review. No active worker assignments.
 
 - #9–14: process tables, GPU and network readings, CPU tree, themes, history storage and UI simplification. Tree cycle handling was simplified in `6d7a49a`.
 - [#17](https://github.com/vectorian-rs/rtipp/pull/17): sequential native benchmarks, not a runtime optimization.
@@ -96,18 +96,20 @@ Use the M1 Max on macOS 15.7.7 as the first baseline. Record the chip, OS, displ
 
 ### Working bounds and stopping rules
 
-These are engineering goals, not physical limits or a release pass. Keep the original thresholds visible for comparison. Where evidence is incomplete, use the working range to prioritize effort; confirm any relaxation of release criteria at review. Historical runs predate the FPS readout.
+These are engineering goals, not physical limits or a release pass. Keep the original thresholds visible for comparison. Where evidence is incomplete, use the working range to prioritize effort; confirm any relaxation of release criteria at review. The earlier idle measurements predate the FPS readout.
 
 | Measure | Working goal | Evidence and how to verify |
 | --- | --- | --- |
 | Stripped executable | <15 MB | Prior release 12.44 MB. Check shipped bytes separately. Stop chasing size below budget. |
-| Idle CPU | <0.5% of one core hidden; investigate sustained visible use ≥1% | Prior hidden 0.36–0.38%. Original <0.5% remains the aim in either state. Measure active, obscured and hidden separately. |
+| Idle CPU | <0.5% of one core both visible and hidden | Prior hidden 0.36–0.38%. Measure visible, obscured and hidden separately; never pool states. |
 | Paused CPU | <0.1% of one core at rest | Hidden diagnostic ~0.06%. Verify actual pause and resume on the release, no input or blinking caret. |
-| Idle memory | Working budget <100 MB RSS and <75 MB footprint; <80 MB RSS desirable | Three short AC launches: empty Rune 68.89–72.44 MB RSS, full app 81.60–86.53 MB. Original <50 MB RSS is below these controls, not a reason to remove functionality. These are observations, not a lower bound. |
+| Idle memory | <100 MB RSS without continuous growth; <75 MB footprint; <80 MB RSS desirable | Three short AC launches: empty Rune 68.89–72.44 MB RSS, full app 81.60–86.53 MB. Original <50 MB RSS is below these controls, not a reason to remove functionality. These are observations, not a lower bound. |
 | Cold launch | <500 ms to a usable table | Separate cold and repeat launches. A first draw is not a usable table. No need to wait for a CPU delta. |
 | Search | <16 ms on 2,000 invented rows | Time input through order ready for paint. Check visible response separately. Stop optimizing sub-ms filtering unless it causes a measured hitch. |
-| Scrolling | Follow available 60/120 Hz cadence during sustained motion | Nominal budgets 16.67/8.33 ms per frame, not minimum idle FPS. Trace presentations over a refresh; record p95 intervals, longest gap and hitches. Compare identical motion and actual display mode. The in-app average cannot certify smoothness. |
-| Unchanged window | No continuous redraw | Inspect visible, paused and occluded traces once motion stops. Check energy and wakeups. |
+| Scrolling | ≥100 presented FPS during ordinary sustained scrolling on this M1 Max at 120 Hz; follow the available cadence at 60 Hz | Verify actual viewport movement across refreshes and reversals. Report real gestures separately from scripted runs. |
+| Hitches | No recurring presentation gaps >33 ms during ordinary interaction | Count gaps, p95 and worst interval during active motion, not between gestures. Compare UI thread CPU and work counts separately from presentation timing. |
+| FPS accuracy | Distinguish motion from inactivity without masking sustained low rates | Replay gesture pauses and slow frames; compare the native label to presentation timestamps and verify Last at rest. |
+| Unchanged window | No unnecessary rendering without interaction | Allow actual data changes and the transition to Last. Verify visible, paused and occluded traces settle; check energy and wakeups. |
 | Accessibility | Complete the acceptance workflow by keyboard and VoiceOver | Verify focus, search editing, tree disclosures, sorting, pause and selection across refreshes. Check zoom, all themes and reduced widths. A faster build cannot compensate for a regression. |
 | Stability | Bounded memory; no sustained growth after warm-up | Compare equal idle windows after 10 min, 1 h and 8 h with a stable workload. Investigate >5 MB retained growth or a continuing upward trend. Repeat after scroll/search/resize. Check heap, RSS and footprint separately before diagnosing a leak. |
 
