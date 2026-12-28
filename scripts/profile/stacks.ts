@@ -59,11 +59,11 @@ export function summarize(leaves: Stack[]) {
   return { total, shown, nearestSamplerFrames: rank(callers), excludedWaitLeaves: rank(waits), hottestLeaves: rank(self).slice(0,20), paths: rank(paths) };
 }
 
-function svg(paths: [string,number][], shown: number) {
+export function svg(paths: [string,number][], shown: number, title = `${shown} wall stack samples excluding common waits (NOT CPU or GPU time) · green: rtipp · blue: Rune · hover for counts`, changes?: Map<string,number>) {
   const width = 1600, row = 19;
   const nodes: string[] = [];
   let height = 0;
-  function draw(rows: Stack[], depth: number, x: number) {
+  function draw(rows: Stack[], depth: number, x: number, prefix = "") {
     const groups = new Map<string, Stack[]>();
     for (const item of rows) {
       const name = item.frames[depth];
@@ -76,14 +76,17 @@ function svg(paths: [string,number][], shown: number) {
       const y = -(depth + 1) * row;
       height = Math.max(height, -y);
       const label = Bun.escapeHTML(name);
-      const color = name.includes("rtipp") ? "#70d6b3" : name.includes("rune_") ? "#8ec5fa" : "#ffbd77";
-      nodes.push(`<svg x="${x}" y="${y}" width="${w}" height="18"><title>${label} · ${n} (${(100*n/shown).toFixed(2)}%)</title><rect width="100%" height="18" fill="${color}" stroke="white"/>${w > 10 ? `<text x="3" y="13">${label}</text>` : ""}</svg>`);
-      draw(group, depth+1, x);
+      const path = prefix + name;
+      const delta = changes?.get(path) ?? 0;
+      const color = changes ? (delta > 0 ? "#ff9586" : delta < 0 ? "#70d6b3" : "#ddd") : name.includes("rtipp") ? "#70d6b3" : name.includes("rune_") ? "#8ec5fa" : "#ffbd77";
+      const detail = changes ? `Δ ${delta} samples` : `${n} (${(100*n/shown).toFixed(2)}%)`;
+      nodes.push(`<svg x="${x}" y="${y}" width="${w}" height="18"><title>${label} · ${detail}</title><rect width="100%" height="18" fill="${color}" stroke="white"/>${w > 10 ? `<text x="3" y="13">${label}</text>` : ""}</svg>`);
+      draw(group, depth+1, x, path + ";");
       x += w;
     }
   }
   draw(paths.map(([path,count]) => ({frames:path.split(";"),count})),0,0);
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height+38}" viewBox="0 ${-height-38} ${width} ${height+38}" font-family="monospace" font-size="12"><rect y="${-height-38}" width="100%" height="100%" fill="white"/><text x="8" y="${-height-15}">rtipp · ${shown} wall stack samples excluding common waits (NOT CPU or GPU time) · green: rtipp · blue: Rune · hover for counts</text>${nodes.join("")}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height+38}" viewBox="0 ${-height-38} ${width} ${height+38}" font-family="monospace" font-size="12"><rect y="${-height-38}" width="100%" height="100%" fill="white"/><text x="8" y="${-height-15}">rtipp · ${Bun.escapeHTML(title)}</text>${nodes.join("")}</svg>`;
 }
 
 export async function report(dir: string, raw: string, metadata: object) {
