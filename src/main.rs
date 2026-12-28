@@ -234,7 +234,6 @@ impl State {
 }
 
 fn setup(s: &mut State, wake: rune::Waker) {
-    s.fps.set_waker(wake.clone());
     let (tx, rx) = mpsc::channel();
     s.control = Some(tx);
     let latest = s.latest.clone();
@@ -323,7 +322,10 @@ fn main() {
     let mut presented = state.fps.counter();
     AppSpec {
         setup: Some(setup),
-        poll: Some(|s, _, _| s.poll() | s.fps.poll()),
+        poll: Some(|s, _, tx| {
+            s.fps.poll(Instant::now(), tx);
+            s.poll()
+        }),
         families: (".SF NS", "ui-monospace"),
         on_key: Some(view::shortcut),
         min_size: Some((720.0, 360.0)),

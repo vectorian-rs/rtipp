@@ -345,9 +345,8 @@ fn fps_fits_without_moving_titlebar_controls() {
     for width in [720., 920., 1160.] {
         let mut rt = rune::Runtime::new(state(), window, (width, 740.), rune::Env::new(true, 1.));
         let mut interval = None;
-        for (rate, expected) in [(None, "— FPS"), (Some(120), "120 FPS")] {
-            rt.state.fps.shown = rate;
-            rt.invalidate();
+        for expected in ["— FPS", "120 FPS", "Last 120", "60 FPS"] {
+            rt.state.fps.label.set(expected);
             rt.frame(0.);
             let elements = rt.elements();
             let find = |key| elements.iter().find(|e| e.key.as_deref() == Some(key));

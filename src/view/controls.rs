@@ -94,17 +94,14 @@ pub(super) fn titlebar(p: &Palette, s: &State, inset: f32, width: f32) -> El {
     }
     bar = bar.child(metric_selector(p, s, available));
     if available >= 830.0 {
-        let rate = s
-            .fps
-            .shown
-            .map_or_else(|| "— FPS".into(), |n| format!("{n} FPS"));
         bar = bar.child(
-            text(rate)
+            text("— FPS")
+                .live_text(&s.fps.label)
                 .key("fps")
                 .w(57.)
                 .font(TextStyle::new(12., 450.).features("'tnum' 1"))
                 .color(Color::srgb(p.muted))
-                .help("Last measured frames per second during motion"),
+                .help("Frames per second during motion. Last shows the most recent rate at rest."),
         );
     }
     bar.child(row().w(7.0).h(7.0).radius(3.5).fill(Color::srgb(color)))
