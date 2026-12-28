@@ -5,7 +5,7 @@ import { diagnostic } from "../scroll/build";
 export function fixture(tooling: boolean) {
   mkdirSync("target", {recursive: true});
   const dir = mkdtempSync("target/interaction-");
-  const {name, instrument} = diagnostic(dir);
+  const {name, instrument} = diagnostic(dir, "fixture");
   copyFileSync("scripts/agent/interaction.rs", `${dir}/src/interaction.rs`);
   copyFileSync("scripts/scroll/work.rs", `${dir}/src/work.rs`);
   instrument("work", [
