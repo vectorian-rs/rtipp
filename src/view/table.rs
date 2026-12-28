@@ -3,7 +3,7 @@ use rune::tok::Family;
 use rune::{GrowthSpec, ScrollSpec};
 use std::fmt::Write;
 
-const HEIGHT: f32 = 34.0;
+pub(super) const HEIGHT: f32 = 34.0;
 const PADDING: f32 = 16.0;
 const HEADER_GAP: f32 = 4.0;
 const DIVIDER: f32 = 1.0;
@@ -35,6 +35,8 @@ pub(super) fn process_list(p: &'static Palette, s: &State, width: f32) -> El {
                 |s: &State, i| format!("pid-{}", s.at(i).pid).into(),
                 move |s: &State, i| process(p, s, i),
             )
+            // Keep Rune's 0.4-viewport refill step with fewer offscreen rows.
+            .virtual_overscan(0.5, 0.1)
     };
     let table = col()
         .key(TABLE)

@@ -185,6 +185,57 @@ fn click(rt: &mut rune::Runtime<State>, key: &str) {
 }
 
 #[test]
+fn virtual_rows_settle_after_large_jumps_and_keep_selection_on_sort() {
+    let mut c = capture(0);
+    c.rows = (0..2000)
+        .map(|pid| Row {
+            pid,
+            name: format!("Worker {pid}"),
+            cpu: Some(pid as f32 / 20.),
+            start: Some(123),
+            ..Default::default()
+        })
+        .collect();
+    let mut s = State::new();
+    s.apply((0, Ok(c)));
+    let mut rt = rune::Runtime::new(s, window, (1160., 740.), rune::Env::new(true, 2.));
+    rt.frame(0.);
+    for index in [1000, 1980, 20, 1000] {
+        rt.update(|_, tx| tx.scroll_to_instant(TABLE, 0., index as f32 * table::HEIGHT));
+        for _ in 0..30 {
+            if !rt.frame(1. / 120.) && rt.wake_deadline().is_none() {
+                break;
+            }
+        }
+        assert!(!rt.frame(1. / 120.));
+        assert_eq!(rt.wake_deadline(), None);
+        let elements = rt.elements();
+        let [_, top, _, height] = elements
+            .iter()
+            .find(|e| e.key.as_deref() == Some(TABLE))
+            .unwrap()
+            .rect;
+        for i in 0..(height / table::HEIGHT).floor() as usize {
+            let key = format!("pid-{}", rt.state.at(index + i).pid);
+            let row = elements
+                .iter()
+                .find(|e| e.key.as_deref() == Some(&key))
+                .unwrap();
+            assert!((row.rect[1] - top - i as f32 * table::HEIGHT).abs() < 1.);
+        }
+    }
+    let pid = rt.state.at(1002).pid;
+    click(&mut rt, &format!("pid-{pid}"));
+    assert_eq!(rt.state.selected, Some((pid, Some(123))));
+    rt.update(|s, _| {
+        s.descending = !s.descending;
+        s.reorder();
+    });
+    rt.frame(1. / 120.);
+    assert_eq!(rt.state.at(rt.state.selection_index().unwrap()).pid, pid);
+}
+
+#[test]
 fn search_clicks_move_the_caret_within_the_query() {
     let mut s = state();
     s.query.replace_text("WWWWWWWWWWWWWWWWWWWW");
