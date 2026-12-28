@@ -2,7 +2,13 @@
 
 ## Assignments
 
-**[PR #19](https://github.com/vectorian-rs/rtipp/pull/19) · validate the candidate.** PM owns native cadence, visible idle and release checks. Keep one working branch. No active worker assignments. Establish a repeatable 3 s baseline before changing row storage. See [retired experiments](#retired-experiments).
+**[PR #19](https://github.com/vectorian-rs/rtipp/pull/19) · one baseline, two investigations.** Keep the baseline checkout unchanged. No new PRs. Coordinate timing with the PM: no concurrent builds or benchmarks during native measurements.
+
+1. [ ] **PM — baseline and integration.** On `perf/independent-sampling`, verify cadence, gaps and pause/resume. With no competing instances, capture visible 3 s snapshots and separate release CPU, RSS and footprint. Reject missing renders. Compare the candidate under matching conditions before accepting a change.
+2. [ ] **Worker 1 — process names.** Use `../rtipp-names`, local branch `experiment/inline-names`. Test the [22-byte design](#retired-experiments) in `src/sample.rs` and `src/sample/tests.rs`; only necessary name caller/fixture adjustments in `src/view.rs`, `src/view/{table,tests}.rs` and `scripts/agent/{fixture,refresh}.rs`. No new dependencies. Verify UTF-8 boundaries, long and recovered names, PID reuse, search, ordering and accessibility. Report row size, allocations and frees including teardown on equal inputs, tests and tradeoffs. Commit locally; do not merge or push.
+3. [ ] **Worker 2 — hover attribution, read-only.** On `perf/independent-sampling`, inspect the existing interaction probe, table and pinned Rune source. Contrast row crossings with hover on/off and within-row motion. Trace invalidation to layout/paint, distinguish measured work from hypotheses and identify the smallest discriminating test. Preserve hover. No edits, branch or PR. Coordinate any replay with PM.
+
+Both workers hand off findings, paths, commands/results, missing checks and blockers to PM, then stop. PM owns shared docs and integration. Deferred until these results: per-process kernel reads, text shaping, CPU/disk map reuse, compact rows and GPU resource lifetime. Reopen only against a measured bottleneck.
 
 - #9–14: process tables, GPU and network readings, CPU tree, themes, history storage and UI simplification. Tree cycle handling was simplified in `6d7a49a`.
 - [#17](https://github.com/vectorian-rs/rtipp/pull/17): sequential native benchmarks, not a runtime optimization.
