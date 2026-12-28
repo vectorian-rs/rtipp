@@ -4,7 +4,7 @@ import { diagnostic } from "../scroll/build";
 
 mkdirSync("target", { recursive: true });
 const dir = mkdtempSync("target/agent-");
-const { name, instrument } = diagnostic(dir);
+const { name, instrument } = diagnostic(dir, "fixture");
 // Replace both state constructors and disconnect setup before any headless tree is written.
 instrument("main", [
   ["mod fps;", "#![allow(dead_code)] // The fixture disconnects the sampler.\nmod fps;"],
