@@ -8,10 +8,11 @@ import { evidence } from "./frames";
 import { ready } from "./ready";
 
 const [mode = "gesture", variant = "default", extra] = Bun.argv.slice(2);
-const traced = mode === "trace" || mode === "metal";
+const cpuOnly = mode === "trace" || mode === "trace-paused";
+const traced = cpuOnly || mode === "metal";
 assert(
   (traced || ["gesture", "script", "compare"].includes(mode)) && !extra,
-  "Expected gesture | script | trace | metal | compare [variant]",
+  "Expected gesture | script | trace | trace-paused | metal | compare [variant]",
 );
 assert(variant === "default" || variant === "double" || variant === "damage" || variant === "large");
 assert(mode !== "compare" || variant !== "default", "Compare default against double, damage or large");
@@ -51,7 +52,8 @@ for (const [i, v] of order.entries()) {
       : "Keep the default window visible and focused. Do not touch the mouse or trackpad.",
   );
   const path = `${dir}/events.log`;
-  const child = Bun.spawn([binaries.get(v)!, mode === "gesture" ? "gesture" : traced ? "trace" : "live"], {
+  const control = mode === "gesture" || cpuOnly ? mode : traced ? "trace" : "live";
+  const child = Bun.spawn([binaries.get(v)!, control], {
     stdout: Bun.file(path),
     stderr: "inherit",
   });
@@ -60,7 +62,7 @@ for (const [i, v] of order.entries()) {
   }, mode === "gesture" ? 180_000 : 25_000);
   try {
     const trace = traced
-      ? await native(dir, child.pid, 14, mode === "trace" ? "::clock_anchor" : undefined, "::clock_anchor")
+      ? await native(dir, child.pid, 14, cpuOnly ? "::clock_anchor" : undefined, "::clock_anchor")
       : null;
     let memory = null;
     if (!traced && mode !== "gesture") {
@@ -71,7 +73,7 @@ for (const [i, v] of order.entries()) {
     if (trace) await json(`${dir}/timeline.json`, trace);
     assert.equal(await child.exited, 0, "Probe interrupted or timed out");
     assert.deepEqual(ready(), settings);
-    const data = evidence(await Bun.file(path).text(), mode !== "gesture", trace?.cpu);
+    const data = evidence(await Bun.file(path).text(), mode !== "gesture", trace?.cpu, mode === "trace-paused");
     await json(`${dir}/report.json`, data);
     const summary = {
       variant: v,

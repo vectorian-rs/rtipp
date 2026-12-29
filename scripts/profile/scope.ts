@@ -1,0 +1,172 @@
+import assert from "node:assert/strict";
+import { basename, dirname, join, resolve } from "node:path";
+import { readdirSync } from "node:fs";
+import type { Trace } from "./native";
+import { evidence } from "../scroll/frames";
+
+type Run = ReturnType<typeof evidence>;
+type Span = [string, number, number];
+
+// Probe time in µs. Use the same previous successful draw boundary as the scroll report.
+function markers(raw: string, run: Run) {
+  const lines = raw.trim().split("\n");
+  const rows = (tag: string) =>
+    lines.filter((l) => l.startsWith(tag + " ")).map((l) => l.split(" ").slice(1).map(Number));
+  const updates = rows("update"),
+    adoptions = rows("adopt"),
+    published = new Map(rows("snapshot").map(([id, t]) => [id, t]));
+  const firstRows = new Map(rows("first_row").map(([seq, t]) => [seq, t]));
+  const reorders = rows("reorder");
+  const phases = new Map<number, Span[]>();
+  const open = new Map<string, number[]>();
+  for (const line of lines) {
+    if (!line.startsWith("stage ")) continue;
+    const [, id, name, value] = line.split(" "),
+      t = Number(value),
+      key = id + name;
+    const stack = open.get(key) ?? [];
+    if (t < 0) stack.push(-t);
+    else {
+      const start = stack.pop();
+      if (start !== undefined && start <= t) {
+        const spans = phases.get(+id) ?? [];
+        spans.push([name, start, t]);
+        phases.set(+id, spans);
+      }
+    }
+    open.set(key, stack);
+  }
+  return run.moves.map((m) => {
+    const start = m.end - m.redraw;
+    const previous = start - m.betweenDraws;
+    const spans: Span[] = [
+      ["Redraw", start, m.end],
+      ...(phases.get(m.seq) ?? []).filter(([, a, b]) => a >= start && b <= m.end),
+      ["Presented", m.at, m.at],
+    ];
+    for (const [t, elapsed] of updates.filter(([t]) => t > previous && t <= m.end)) {
+      spans.push(["Poll", t, t + elapsed]);
+      const adoption = adoptions.find(([, start, stop]) => start >= t && stop <= t + elapsed + 1);
+      if (adoption) {
+        const [id, start, stop] = adoption;
+        const capture = run.collections.find(([a]) => a === id),
+          pub = published.get(id);
+        assert(capture && capture[1] <= start && start <= stop, "Invalid capture → adoption marker");
+        if (pub !== undefined) assert(pub >= capture[1] && pub <= start, "Invalid snapshot publish time");
+        spans.push(["Capture", id, capture[1]]);
+        if (pub !== undefined) spans.push(["Published", pub, pub]);
+        spans.push(["Adoption", start, stop]);
+        for (const [a, b] of reorders) if (a >= start && b <= stop) spans.push(["Reorder", a, b]);
+      } else {
+        const prior = run.collections.findLast(([, b]) => b <= t);
+        if (prior) spans.push(["Prior capture?", prior[0], prior[1]]);
+      }
+    }
+    const row = firstRows.get(m.seq);
+    if (row !== undefined) spans.push(["First row build", row, row]);
+    const captures = spans.filter(([name]) => name === "Capture" || name === "Prior capture?");
+    const refreshUs =
+      captures.length === 1 && spans.filter(([name]) => name === "Poll").length === 1
+        ? m.at - captures[0][1]
+        : null;
+    return { ...m, refreshUs, spans: spans.sort((a, b) => a[1] - b[1]) };
+  });
+}
+
+export function prepare(trace: Trace, raw?: string, paused = false) {
+  const { cpu, metal = [] } = trace;
+  assert(
+    cpu.length &&
+      cpu.every(
+        (s) =>
+          Number.isSafeInteger(s.at) &&
+          typeof s.thread === "string" &&
+          s.frames.length &&
+          s.frames.every((f) => typeof f === "string"),
+      ),
+    "Expected symbolicated running CPU samples",
+  );
+  assert(
+    metal.every(
+      (m) => Number.isSafeInteger(m.at) && Number.isSafeInteger(m.ns) && m.ns > 0 && typeof m.stage === "string",
+    ),
+  );
+  const run = raw ? evidence(raw, true, cpu, paused) : null;
+  const clock = run?.clock;
+  const offset = (clock?.offsetUs ?? 0) * 1000;
+  const uncertaintyUs = clock ? Math.max(...clock.offsets.map((t) => Math.abs(t - clock.offsetUs))) : null;
+  return {
+    cpu: cpu.map((s) => ({ ...s, at: s.at + offset })).sort((a, b) => a.at - b.at),
+    metal: metal.map((m) => ({ ...m, at: m.at + offset })),
+    scope: {
+      clock,
+      uncertaintyUs,
+      moves: run ? markers(raw!, run) : [],
+      collections: run?.collections.filter(([a]) => a >= 5_500_000 && a < 11_500_000) ?? [],
+    },
+  };
+}
+
+async function recording(path: string) {
+  const file = Bun.file(path),
+    dir = path.endsWith(".json") || path.endsWith(".html") ? dirname(path) : path;
+  const standalone = path !== dir && basename(path) !== "timeline.json";
+  const input = standalone ? file : Bun.file(join(dir, "timeline.json"));
+  const source = await input.text();
+  // Read only the payload from an existing snapshot explorer, never execute its scripts.
+  const trace = JSON.parse(path.endsWith(".html") ? (source.match(/const data = (.+);\n/)?.[1] ?? "") : source);
+  const log = Bun.file(join(dir, "events.log"));
+  const raw = !standalone && (await log.exists()) ? await log.text() : undefined;
+  let settings;
+  if (raw !== undefined) {
+    assert(raw.trim(), "Empty frame log");
+    const variant = basename(dir).replace(/^\d+-/, "");
+    const builds = readdirSync(dirname(dir)).filter((n) => n.startsWith(variant + "-"));
+    assert.equal(builds.length, 1, "Keep the unique sibling build settings with this run");
+    settings = await Bun.file(join(dirname(dir), builds[0], "settings.json")).json();
+    assert(
+      ["trace", "metal", "trace-paused"].includes(settings.mode) && settings.variant === variant,
+      "Expected traced scripted motion",
+    );
+  }
+  const hash = (s: string) => new Bun.CryptoHasher("sha256").update(s).digest("hex");
+  const data = prepare(trace, raw, settings?.mode === "trace-paused");
+  const provenance = {
+    source: basename(dirname(dir)) + "/" + basename(dir) + "/" + basename(input.name!),
+    traceHash: hash(source),
+    eventsHash: raw && hash(raw),
+    settings,
+  };
+  return { ...data, provenance };
+}
+
+export type Recording = Awaited<ReturnType<typeof recording>>;
+
+export async function renderScope(paths: string[]) {
+  assert(paths.length === 1 || paths.length === 2, "Expected RUN_DIRECTORY | TRACE_FILE [SECOND_RECORDING]");
+  const files = paths.map((p) => resolve(p));
+  const records = await Promise.all(files.map(recording));
+  const template = await Bun.file(`${import.meta.dir}/timeline.html`).text();
+  const panel = await Bun.file(`${import.meta.dir}/scope.html`).text();
+  const script = new Bun.Transpiler({ loader: "ts" }).transformSync(
+    await Bun.file(`${import.meta.dir}/scope-client.ts`).text(),
+  );
+  const pages = records.map(
+    (record) =>
+      template
+        .replace("<!-- SCOPE -->", () => panel)
+        .replace("TRACE_JSON", () => JSON.stringify(record).replaceAll("<", "\\u003c")) +
+      `<script type="module">${script}</script>`,
+  );
+  const html =
+    pages.length === 1
+      ? pages[0]
+      : `<!doctype html><meta charset="utf-8"><title>rtipp · A / B</title><style>body{background:#101622;color:white;font:14px system-ui}iframe{width:50%;height:92vh;border:none}</style>A / B · independent clocks and selections. Check provenance, workload, sampling mode and exposure before comparing; no automatic attribution.<br>` +
+        pages.map((p, i) => `<iframe title="${i ? "B" : "A"}" srcdoc="${Bun.escapeHTML(p)}"></iframe>`).join("");
+  const dir = /\.(json|html)$/.test(files[0]) ? dirname(files[0]) : files[0];
+  const out = join(dir, pages.length === 1 ? "flamescope.html" : "flamescope-pair.html");
+  assert(!files.includes(out), "Do not overwrite a recording");
+  await Bun.write(out, html);
+  return out;
+}
+if (import.meta.main) console.log(await renderScope(Bun.argv.slice(2)));

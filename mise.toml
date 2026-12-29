@@ -22,6 +22,10 @@ description = "Record native diagnostic: baseline|candidate [seconds] [runs]"
 env = { MACOSX_DEPLOYMENT_TARGET = "15.0" }
 run = "bun scripts/profile/snapshot.ts"
 
+[tasks."performance:scope"]
+description = "Offline refresh FlameScope: run directory or CPU trace [second recording]"
+run = "bun scripts/profile/scope.ts"
+
 [tasks."performance:view"]
 description = "Build an offline evidence page and JSON: scroll:frames run directory [--idle]"
 run = "bun scripts/profile/view.ts"
@@ -101,7 +105,7 @@ env = { MACOSX_DEPLOYMENT_TARGET = "15.0" }
 run = "bun scripts/scroll/run.ts"
 
 [tasks."scroll:frames"]
-description = "Inspect native frame evidence: gesture | script | trace | metal | compare <double|damage|large>"
+description = "Inspect native frame evidence: gesture | script | trace | trace-paused | metal | compare <double|damage|large>"
 env = { MACOSX_DEPLOYMENT_TARGET = "15.0" }
 run = "bun scripts/scroll/experiment.ts"
 
