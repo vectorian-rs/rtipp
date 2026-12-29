@@ -50,6 +50,14 @@ description = "Compare sampler thread CPU and collect named full-capture stacks:
 env = { MACOSX_DEPLOYMENT_TARGET = "15.0" }
 run = "bun scripts/profile/sampler.ts"
 
+[tasks."bench:visible"]
+description = "Observe an existing signed app window: idle|paused [minutes] (set mode manually)"
+run = "bun scripts/bench.ts --attach"
+
+[tasks."check:lifecycle"]
+description = "Check live macOS worker delivery, process appearance/exit, pause, resume and shutdown"
+run = "cargo test --locked live_worker_lifecycle -- --ignored"
+
 [tasks.bench]
 description = "Measure three sequential idle runs (set BUILD_REVISION for the supplied release build)"
 run = "bun scripts/bench.ts target/aarch64-apple-darwin/release/rtipp 3"

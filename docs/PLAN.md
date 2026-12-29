@@ -111,11 +111,15 @@ BUILD_REVISION=$(git rev-parse HEAD) mise run bench > target/bench.jsonl
 
 Confirm arm64 only, the intended minimum OS and release features. Inspect actual shipped bytes, not `target/` or the lockfile. Verify the app on hardware; a successful compile is not a GPU check.
 
+Run `mise run check:lifecycle` separately. It reads the live process table without printing it, verifies two samples and the arrival and exit of a short-lived child, pauses past a deadline, resumes and checks worker shutdown while paused. On hardware, also pause and resume rapidly, sleep and wake the Mac while sampling, then quit while waiting. Look for stale updates, catch-up bursts, lost selection or a lingering process.
+
 ## Measurement protocol
 
 For the separate native window investigation, see the [reproduction steps and decision rubric](memory/README.md) and [2026-12-27 results](memory/2026-12-27-result.md). `mise run memory` compares five short-lived controls; it does not replace release measurements.
 
 Use the M1 Max on macOS 15.7.7 as the first baseline. Record the chip, OS, display refresh rate, power mode, Rust/Rune versions, release profile, row count and whether data is simulated or live. Quit other rtipp instances and stop concurrent builds. Keep window size, visibility, power, workload and 3-second cadence fixed. Report median and range across three launches; keep RSS and physical footprint separate. Do not include process names or live screenshots in results.
+
+For visible runs, open the just-built `target/rtipp.app` and set the state manually. Run `mise run bench:visible -- idle` or `mise run bench:visible -- paused`, then focus the default window within 30 seconds and leave the pointer outside. Use `mise run bench:visible -- idle 10` for a ten-minute memory series. The tool attaches without closing the app. It checks power, competing builds, window bounds, overlap and focus roughly every two seconds; short disturbances can escape detection. Mode is operator-reported, not detected. After 31.5 s warmup it reports one run, including one [RSS, footprint] byte pair per second. Repeat on fresh launches; minutes within a run are not independent launches.
 
 ### Working bounds and stopping rules
 

@@ -13,3 +13,12 @@ mise run app
 If prompted, review [mise.toml](../mise.toml) and run `mise trust` before retrying. The task checks formatting, runs tests and Clippy, builds the release, then signs, verifies and opens `target/rtipp.app`. Use `mise run check` to do everything except launch the app.
 
 See the [specification](SPEC.md) for intended behavior and the [project plan](PLAN.md) for release checks and measurements.
+
+## Source-release notices
+
+The 0.1.0 source tree references dependencies through Cargo; it does not vendor them or include a built app. The locked arm64 normal/build graph contains 43 distinct dependencies. All offer MIT terms, with two also requiring additional notices. See Rune’s pinned [MIT license](https://github.com/anomalyco/rune/blob/fdd556d06cf154b9c5667f1b04d272b6dcada424/LICENSE) and [third-party notices](https://github.com/anomalyco/rune/blob/fdd556d06cf154b9c5667f1b04d272b6dcada424/THIRD_PARTY_NOTICES.md):
+
+- `rune-svg`: [BSD-3-Clause](https://github.com/anomalyco/rune/blob/fdd556d06cf154b9c5667f1b04d272b6dcada424/crates/rune-svg/LICENSE-BSD-3-CLAUSE) in addition to MIT.
+- `rune-text-fonts`: SIL OFL 1.1 in addition to MIT. See the [Inter](https://github.com/anomalyco/rune/blob/fdd556d06cf154b9c5667f1b04d272b6dcada424/crates/rune-text-fonts/assets/Inter-LICENSE.txt) and [IBM Plex Mono](https://github.com/anomalyco/rune/blob/fdd556d06cf154b9c5667f1b04d272b6dcada424/crates/rune-text-fonts/assets/IBMPlexMono-LICENSE.txt) notices.
+
+NeoHtop was a [design reference](initial.md), not a bundled dependency. Before distributing binaries, verify the icon’s provenance and include applicable copyright and license texts for the shipped code and assets. These links are not a binary notice bundle.
