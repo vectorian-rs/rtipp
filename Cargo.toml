@@ -11,7 +11,7 @@ libc = "0.2"
 git = "https://github.com/anomalyco/rune"
 rev = "fdd556d06cf154b9c5667f1b04d272b6dcada424"
 default-features = false
-features = ["metal-backend", "uber-shaders", "accessibility", "text-full", "text-edit", "virtual-list"]
+features = ["metal-backend", "uber-shaders", "accessibility", "text-full", "text-edit", "virtual-list", "retained-paint"]
 
 [dependencies.sysinfo]
 version = "=0.35.2"
