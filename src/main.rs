@@ -29,7 +29,8 @@ struct Latest {
     reading: Option<Reading>,
     // Preserve spikes even when the UI skips intermediate process tables.
     pending: History,
-    previous_generation: Option<u64>,
+    generation: Option<u64>,
+    gap: bool,
     paths: Option<(u64, Paths)>,
     paths_from_capture: bool,
 }
@@ -37,20 +38,16 @@ struct Latest {
 impl Latest {
     fn publish(&mut self, reading: Reading, sampled: Option<Instant>) {
         let (generation, result) = &reading;
-        if self
-            .reading
-            .as_ref()
-            .is_some_and(|(id, _)| id != generation)
-        {
-            self.pending.points.clear();
+        if self.generation != Some(*generation) {
+            self.pending.clear();
+            self.generation = Some(*generation);
+            self.gap = true;
         }
         if let (Ok(capture), Some(sampled)) = (result, sampled) {
-            let gap = self.previous_generation != Some(*generation);
-            self.pending
-                .push(history::Point::new(sampled, capture, gap));
-            self.previous_generation = Some(*generation);
+            self.pending.record(sampled, capture, self.gap);
+            self.gap = false;
         } else {
-            self.previous_generation = None;
+            self.gap = true;
         }
         self.reading = Some(reading);
     }
@@ -129,9 +126,6 @@ impl State {
     fn toggle(&mut self) {
         self.paused = !self.paused;
         self.generation += 1;
-        if !self.paused {
-            self.history.expire(Instant::now());
-        }
         if let Some(tx) = &self.control {
             let _ = tx.send(Command::Run((!self.paused).then_some(self.generation)));
         }
@@ -177,12 +171,9 @@ impl State {
             .as_ref()
             .is_some_and(|(generation, _)| !self.paused && self.generation == *generation);
         if current {
-            for point in slot.pending.points.drain(..) {
-                self.history.push(point);
-            }
-            self.history.expire(Instant::now());
-        } else {
-            slot.pending.points.clear();
+            self.history.append(&mut slot.pending);
+        } else if reading.is_some() {
+            slot.pending.clear();
         }
         let paths = slot.paths.take();
         let paths_from_capture = std::mem::take(&mut slot.paths_from_capture);
@@ -233,6 +224,36 @@ impl State {
     }
 }
 
+fn reschedule(
+    next: Option<Instant>,
+    old: Duration,
+    new: Duration,
+    now: Instant,
+) -> Option<Instant> {
+    next.map(|at| {
+        if at <= now {
+            at
+        } else {
+            (at - old + new).max(now)
+        }
+    })
+}
+
+#[test]
+fn interval_change_keeps_the_last_tick_as_anchor_and_never_resumes() {
+    let t = Instant::now();
+    let secs = Duration::from_secs;
+    assert_eq!(
+        reschedule(Some(t + secs(3)), secs(3), secs(5), t + secs(1)),
+        Some(t + secs(5))
+    );
+    assert_eq!(
+        reschedule(Some(t + secs(10)), secs(10), secs(3), t + secs(6)),
+        Some(t + secs(6))
+    );
+    assert_eq!(reschedule(None, secs(5), secs(10), t), None);
+}
+
 fn setup(s: &mut State, wake: rune::Waker) {
     let (tx, rx) = mpsc::channel();
     s.control = Some(tx);
@@ -261,12 +282,7 @@ fn setup(s: &mut State, wake: rune::Waker) {
                     continue;
                 }
                 Ok(Command::Interval(duration)) => {
-                    let now = Instant::now();
-                    if let Some(at) = next
-                        && at > now
-                    {
-                        next = Some((at - interval + duration).max(now));
-                    }
+                    next = reschedule(next, interval, duration, Instant::now());
                     interval = duration;
                     continue;
                 }
@@ -294,21 +310,18 @@ fn setup(s: &mut State, wake: rune::Waker) {
                 Err(mpsc::RecvTimeoutError::Timeout) => {
                     let result = sampler.capture(all_paths, &ids);
                     let at = next.unwrap() + interval;
-                    next = Some(if at <= Instant::now() {
-                        Instant::now() + interval
-                    } else {
-                        at
-                    });
+                    let now = Instant::now();
+                    next = Some(if at <= now { now + interval } else { at });
                     match result {
-                        Ok((capture, paths)) => (Some((generation, Ok(capture))), Some(paths)),
-                        Err(error) => (Some((generation, Err(error))), None),
+                        Ok((capture, paths)) => (Some(Ok(capture)), Some(paths)),
+                        Err(error) => (Some(Err(error)), None),
                     }
                 }
             };
             let mut slot = latest.lock().unwrap();
             slot.paths_from_capture = reading.is_some();
-            if let Some(reading) = reading {
-                slot.publish(reading, sampler.last);
+            if let Some(result) = reading {
+                slot.publish((generation, result), sampler.last);
             }
             slot.paths = paths.map(|paths| (inspection, paths));
             drop(slot);

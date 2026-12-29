@@ -1,0 +1,428 @@
+<!doctype html><meta charset="utf-8" /><title>rtipp · Function explorer</title
+><style>
+  * {
+    box-sizing: border-box;
+  }
+  body {
+    background: #101622;
+    color: #ecf0fa;
+    font: 14px system-ui;
+    margin: 22px;
+  }
+  button,
+  input,
+  select {
+    background: #263650;
+    color: white;
+    padding: 8px 11px;
+    border: 0;
+    border-radius: 5px;
+    font: inherit;
+    cursor: pointer;
+    margin: 2px;
+  }
+  button:hover,
+  button.on {
+    background: #146b79;
+  }
+  input {
+    width: 205px;
+    cursor: text;
+  }
+  p,
+  small {
+    color: #bbcbdf;
+  }
+  h2 {
+    margin: 0;
+  }
+  main {
+    display: grid;
+    grid-template-columns: minmax(460px, 1.7fr) minmax(340px, 1fr);
+    gap: 20px;
+    margin-top: 12px;
+  }
+  section {
+    min-width: 0;
+  }
+  aside {
+    background: #182334;
+    padding: 14px;
+    border-radius: 10px;
+    overflow: auto;
+    max-height: calc(100vh - 158px);
+    position: sticky;
+    top: 10px;
+  }
+  #chart {
+    position: relative;
+    margin: 10px 0;
+  }
+  #chart button {
+    position: absolute;
+    height: 23px;
+    margin: 0;
+    padding: 2px 3px;
+    border-radius: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: #101622;
+    text-align: left;
+    font:
+      13px Menlo,
+      monospace;
+  }
+  #chart button:hover,
+  #chart button.chosen {
+    outline: 2px solid white;
+    z-index: 2;
+  }
+  #detail {
+    font:
+      13px/1.5 Menlo,
+      monospace;
+    overflow-wrap: anywhere;
+  }
+  #detail div {
+    border-top: 1px solid #35455b;
+    padding: 4px;
+  }
+  b {
+    color: #64e1ce;
+  }
+  #detail div:first-child {
+    color: #ffcb86;
+  }
+  #hits {
+    max-height: 195px;
+    overflow: auto;
+  }
+  #hits button {
+    display: block;
+    width: 99%;
+    text-align: left;
+    overflow-wrap: anywhere;
+    font:
+      13px Menlo,
+      monospace;
+  }
+  #hits span {
+    color: #8de9db;
+  }
+  #bar {
+    font:
+      13px Menlo,
+      monospace;
+    color: #ffd595;
+    overflow-wrap: anywhere;
+    min-height: 36px;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+  }
+  th,
+  td {
+    text-align: right;
+    padding: 6px;
+    border-bottom: 1px solid #35455b;
+  }
+  th:first-child,
+  td:first-child {
+    text-align: left;
+  }
+  caption {
+    text-align: left;
+    color: #64e1ce;
+    margin: 14px 0 4px;
+  }
+  @media (max-width: 850px) {
+    main {
+      display: flex;
+      flex-direction: column;
+    }
+    aside {
+      position: static;
+      order: -1;
+      max-height: 290px;
+    }
+  }
+</style>
+<h2>rtipp / Function explorer</h2>
+<p id="intro">Time Profiler + Metal · sampled CPU stacks and matched command buffers</p>
+<nav><input id="q" type="search" placeholder="Find any function…" /></nav>
+<main>
+  <section>
+    <select id="range">
+      <option>Whole recording</option></select
+    ><button id="zoom">Zoom to sample</button><button id="prev">←</button><button id="next">→</button>
+    <div id="chart"></div>
+    <div id="bar"></div>
+    <small>CPU blocks show 1 ms sample weights, not exact durations. Click a block to keep its stack visible.</small>
+    <table id="timings"></table>
+    <h3 id="count"></h3>
+    <div id="hits"></div>
+  </section>
+  <aside>
+    <h2 id="title"></h2>
+    <p id="stamp"></p>
+    <label><input type="checkbox" id="full" style="width: auto" /> Full symbol paths</label>
+    <div id="detail"></div>
+  </aside>
+</main>
+<script>
+  const data = TRACE_JSON;
+  const C = data.cpu.map((r) => [r.at, r.thread, r.frames]);
+  const S = data.metal.filter((r) => r.stage === "Host").map((r) => [r.at, r.ns, r.buffer]);
+  const G = data.metal.filter((r) => r.stage !== "Host");
+  const end = Math.max(...C.map((r) => r[0] + 1e6), ...data.metal.map((r) => r.at + r.ns));
+  S.forEach((s, i) => document.getElementById("range").add(new Option("Buffer " + (i + 1))));
+  const $ = (id) => document.getElementById(id);
+  let selected,
+    near = false,
+    mark = "";
+  const short = (f) => {
+    if (!f.includes("::") || f.startsWith("0x")) return f;
+    let clean = f.replace(/::\{(?:closure|shim:vtable)#\d+\}/g, "").split("::<")[0];
+    return clean.split("::").at(-1) || f;
+  };
+  const label = (t) => t;
+  const table = $("timings");
+  function row(values) {
+    const r = table.insertRow();
+    for (const value of values) r.insertCell().textContent = value;
+  }
+  if (data.hover) {
+    $("intro").textContent = data.mode + " paint · repeated row crossings · Time Profiler · headless CPU only";
+    $("range").hidden = true;
+    for (const [label, name] of [
+      ["Paint boxes", "paint_node_box"],
+      ["Emit text", "paint_leaf_text"],
+      ["Replay clean content", "keep_replay_clean"],
+      ["Copy siblings", "keep_copy_siblings"],
+      ["Save painted content", "keep_painted"],
+    ]) {
+      if (!C.some((r) => r[2].some((f) => f.includes(name)))) continue;
+      const button = document.createElement("button");
+      button.textContent = label;
+      button.onclick = () => jump(name);
+      document.querySelector("nav").append(button);
+    }
+    table.createCaption().textContent =
+      "Separate untraced runs · thread CPU in ms / 120 steps · median of six launches";
+    row(["Crossing rows", "Input", "Frame", "↳ Paint", "p95 frame¹"]);
+    for (const [mode, r] of Object.entries(data.hover))
+      row([mode, ...[r.input, r.frame, r.paint, r.p95].map((v) => v.median.toFixed(3))]);
+    table.after(
+      Object.assign(document.createElement("small"), {
+        textContent: "¹ Per step in ms. Paint is included in frame CPU. No GPU or presentation measurement.",
+      }),
+    );
+  } else {
+    table.createCaption().textContent = "Whole trace · measured intervals in µs · stages can overlap";
+    row(["Stage", "Count", "Median", "p95", "Total"]);
+    for (const stage of new Set(data.metal.map((r) => r.stage))) {
+      const times = data.metal
+        .filter((r) => r.stage === stage)
+        .map((r) => r.ns / 1000)
+        .sort((a, b) => a - b);
+      const n = times.length;
+      row([
+        stage,
+        n,
+        ((times[(n - 1) >> 1] + times[n >> 1]) / 2).toFixed(1),
+        times[Math.ceil(n * 0.95) - 1].toFixed(1),
+        times.reduce((a, b) => a + b, 0).toFixed(1),
+      ]);
+    }
+  }
+  let esc = (f) => f.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  function show() {
+    let [t, id, F] = C[selected];
+    $("title").textContent = short(F.at(-1) || "Stack unavailable");
+    $("stamp").textContent = label(id) + " · " + (t / 1e6).toFixed(4) + " ms · leaf first · callers below";
+    $("detail").innerHTML = F.slice()
+      .reverse()
+      .map(
+        (f, i) =>
+          '<div title="' +
+          esc(f).replaceAll('"', "&quot;") +
+          '">' +
+          (i ? "<small>↳ </small>" : "") +
+          (mark && f.toLowerCase().includes(mark) ? "<b>" : "") +
+          esc($("full").checked ? f : short(f)) +
+          (mark && f.toLowerCase().includes(mark) ? "</b>" : "") +
+          "</div>",
+      )
+      .join("");
+    $("detail").parentNode.scrollTop = 0;
+  }
+  function pick(i) {
+    selected = i;
+    let k = S.findIndex(([t]) => Math.abs(t - C[i][0]) < 50e6);
+    $("range").selectedIndex = k + 1;
+    near = true;
+    show();
+    draw();
+  }
+  function jump(f) {
+    $("q").value = f;
+    search();
+    let i = C.findIndex((r) => r[2].some((x) => x.toLowerCase().includes(mark)));
+    if (i >= 0) pick(i);
+  }
+  function search() {
+    mark = $("q").value.trim().toLowerCase();
+    let counts = new Map();
+    C.forEach(([t, id, F], i) => {
+      for (let f of new Set(mark ? F : F.slice(-1)))
+        if (f.toLowerCase().includes(mark)) {
+          let v = counts.get(f) || [];
+          v.push(i);
+          counts.set(f, v);
+        }
+    });
+    $("hits").replaceChildren();
+    $("count").textContent = (mark ? "Matching functions" : "Sampled leaves") + " · " + counts.size;
+    for (let [f, v] of [...counts].sort((a, b) => b[1].length - a[1].length)) {
+      let el = document.createElement("button");
+      el.innerHTML = "<span>" + v.length + " × </span>" + esc(short(f));
+      el.title = f;
+      el.onclick = () => {
+        pick(v.find((j) => j > selected) ?? v[0]);
+        $("bar").textContent = f;
+      };
+      $("hits").append(el);
+    }
+    if (selected != null) {
+      show();
+      draw();
+    }
+  }
+  function draw() {
+    let k = $("range").selectedIndex,
+      t = C[selected][0],
+      a = near ? t - 1e6 : data.hover ? t - 20e6 : k ? S[k - 1][0] - 34e6 : 0,
+      b = near ? t + 3e6 : data.hover ? t + 20e6 : k ? S[k - 1][0] + 5e6 : end;
+    let plot = $("chart");
+    plot.replaceChildren();
+    let y = 0;
+    function lane(name) {
+      let h = document.createElement("div");
+      h.style.cssText = "position:absolute;top:" + y + "px;color:#b9c9de";
+      h.textContent = name;
+      plot.append(h);
+      y += 22;
+    }
+    function block(start, dur, level, txt, color, descr, fn, sel = false) {
+      if (start + dur <= a || start >= b) return;
+      let left = Math.max(a, start),
+        width = ((Math.min(b, start + dur) - left) / (b - a)) * 100,
+        el = document.createElement("button");
+      el.style.cssText =
+        "top:" +
+        (y + level * 24) +
+        "px;left:" +
+        ((left - a) / (b - a)) * 100 +
+        "%;width:max(1px," +
+        width +
+        "%);background:" +
+        color;
+      el.title = descr;
+      el.textContent = txt;
+      el.onmouseenter = () => {
+        $("bar").textContent = descr;
+      };
+      el.onclick = fn;
+      if (sel) el.className = "chosen";
+      plot.append(el);
+    }
+    lane((a / 1e6).toFixed(2) + " ms  →  " + (b / 1e6).toFixed(2) + " ms   ·   CPU: last 6 levels, callers above leaf");
+    for (let id of new Set(C.map((r) => r[1]))) {
+      let items = C.map((r, i) => [...r, i]).filter(([s, j]) => j == id && s + 1e6 > a + 5000 && s < b - 5000);
+      if (!items.length) continue;
+      lane(label(id));
+      for (let [s, j, F, i] of items) {
+        let fs = F.length ? F.slice(-6) : ["Unavailable"];
+        fs.forEach((f, l) =>
+          block(
+            s,
+            1e6,
+            6 - fs.length + l,
+            short(f),
+            mark && f.toLowerCase().includes(mark) ? "#6ce1ca" : l == fs.length - 1 ? "#ffb675" : "#92b9e8",
+            f,
+            () => {
+              selected = i;
+              show();
+              draw();
+            },
+            selected == i && l == fs.length - 1,
+          ),
+        );
+      }
+      y += 150;
+    }
+    if (S.length)
+      for (let [name, arr, col] of [
+        ["Metal · creation to commit", S, "#7ebeff"],
+        ...Array.from(new Set(G.map((r) => r.stage)), (stage) => [
+          "GPU · " + stage,
+          G.filter((r) => r.stage === stage).map((r) => [r.at, r.ns, r.buffer]),
+          "#63dac6",
+        ]),
+      ]) {
+        lane(name);
+        for (let r of arr) {
+          let [s, d] = r,
+            txt = (d / 1000).toFixed(1) + " µs",
+            desc = name + " · " + txt + " · buffer " + r.at(-1) + " · " + (s / 1e6).toFixed(5) + " ms";
+          block(s, d, 0, txt, col, desc, () => {
+            $("bar").textContent = desc;
+            $("title").textContent = name;
+            $("stamp").textContent = desc;
+            $("detail").textContent = "Hardware stage or host interval, not a sampled function stack.";
+          });
+        }
+        y += 30;
+      }
+    plot.style.height = y + "px";
+    $("zoom").textContent = near ? "Zoom out" : "Zoom to sample";
+    $("bar").textContent = C[selected][2].at(-1) || "No stack recorded";
+  }
+  $("q").oninput = search;
+  $("q").onkeydown = (e) => {
+    if (e.key == "Enter") jump($("q").value);
+  };
+  $("range").onchange = () => {
+    near = false;
+    let k = $("range").selectedIndex;
+    if (k)
+      selected = Math.max(
+        0,
+        C.findIndex((r) => Math.abs(S[k - 1][0] - r[0]) < 34e6),
+      );
+    show();
+    draw();
+  };
+  $("zoom").onclick = () => {
+    near = !near;
+    show();
+    draw();
+  };
+  $("full").onchange = show;
+  $("prev").onclick = () => pick(Math.max(0, selected - 1));
+  $("next").onclick = () => pick(Math.min(C.length - 1, selected + 1));
+  if (data.hover) jump(data.mode === "direct" ? "paint_leaf_text" : "keep_replay_clean");
+  if (selected == null) {
+    pick(
+      Math.max(
+        0,
+        C.findIndex((r) => r[2].some((f) => f.includes("rtipp_performance::sample::"))),
+      ),
+    );
+    search();
+  }
+</script>

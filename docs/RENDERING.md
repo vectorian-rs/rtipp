@@ -5,8 +5,7 @@
 ## What runs when
 
 ```text
-3 / 5 / 10 s or explicit command        one worker, sleeps between requests
-    Sampler::capture → Latest { newest table, bounded history, paths } → wake
+3 / 5 / 10 s                    Sampler::capture → Latest { newest table, history, paths } → wake
                                  ↓
 UI event / poll                 validate generation, apply, reorder if needed
                                  ↓
@@ -20,6 +19,71 @@ window needs a frame            Rune → Metal → presentation timestamp
 This isn't completely nonblocking. `State::poll` locks `Latest` even on an empty poll. Publishing makes a history point and can drop replaced data under the lock; consuming moves pending points under it. The UI also retires the old capture, reconciles pins and tree state, [filters and sorts indices](../src/view.rs), and commits the changed view. These are separate costs. A fast sampler does not guarantee a cheap UI commit. A slow sampler need not stall the UI.
 
 [The overview](../src/view.rs) is memoized across unrelated changes, not across new samples. [Table virtualization](../src/view/table.rs) avoids constructing the entire table but still builds cells, formatted values, and accessibility labels on row mount. A re-sort can change most visible rows at once. `LiveText` lets the FPS label change without requesting a whole-view rebuild; that doesn't make shaping or presenting text free.
+
+## Native performance snapshots
+
+Record two clean committed revisions containing the same probe. Run `mise run performance:snapshot -- baseline` on the first and `mise run performance:snapshot -- candidate` on the second. Use an unlocked Mac, the same display, power and process load. Quit other copies. Leave the default CPU window uncovered and idle; counts cannot prove visibility. Then run `mise run performance:compare`. No release changes or network uploads.
+
+Each slot under `target/performance/` holds `snapshot.json` ([schema](../scripts/profile/snapshot.schema.json)), `flame.svg`, `timeline.html` and `native.trace`. Keep all artifacts local: Instruments may include unrelated system activity. Archive a slot before replacing it. The comparison directory contains `comparison.json`, `report.html`, `report.md` and `differential-flame.svg`. The terminal prints the Markdown. The timeline shows the last six levels and a selectable full stack; search `disk_bytes`, `layout_text` or `proc_pidinfo`.
+
+- Default: five fresh launches, each with a 4.5 s warmup and 30 s untraced measurement. Optional arguments after the slot: seconds (6–60, multiple of three) and repeats (3–20). Short runs are smoke checks. CPU is percent of one core; RSS and physical footprint are per-run means of 1 Hz readings. Reject failed/empty captures, missing loop scans, mismatched row counts and too few redraws/encoded frames. Run `mise run check` separately for semantic correctness.
+- The optimized diagnostic copies the current source, retains symbols, prevents inlining at four sampler boundaries and forwards the Rust global allocator to System. `ops` records wall ns, units (rows for capture and processLoop; otherwise calls), actual thread-local Rust allocator calls and requested bytes including reallocations. The loop excludes initial vector/map reserves and disposal after the loop. Redraw, layout, text, paint and atlas scopes use Rune callbacks. Counts overlap; a free outside a scope does not cancel an allocation inside it. No calls observed is not a proof about other threads, native libraries or GPU resources. Hooks cost time; confirm wins on the shipping binary with `mise run bench`.
+- A separate launch records Time Profiler and Metal System Trace together with Xcode 26. Self = leaf observations; inclusive = presence once per stack; subsystem = nearest recognized frame. Sample weight is 1 ms, not an exact function duration or call count. Host intervals run from command buffer creation to commit. Active GPU intervals match by process and command buffer. Stage durations can overlap. A stripped, missing or unsupported recording must not be used as evidence of zero work.
+- Compare medians, absolute changes and ranges before tracing a regression to a function. Different contexts are rejected. Same revisions/executables, smoke runs, a >5% process volume shift or different median encoded counts suppress direction claims. Disjoint ranges are descriptive, not statistical significance. Differential width uses the maximum count for each path across both runs; color is the signed inclusive sample difference over equal requested durations. No adjustment for scheduler noise. Repeat before attributing a change.
+
+## History storage cost
+
+On M1 Max, a local replay of 10-core readings at simulated 3 s intervals compared main’s 64-point deque (41 active) to two reusable 121-slot histories. The first update requested 784 vs 42,592 Rust bytes. After 121 updates, the next 1,200 cost 1,200 allocations and frees vs none. In separate optimized runs without counters (eight alternating pairs of one million updates), median thread CPU for record and handoff was about 60 vs 39 ns/update. Extending the old deque to the same 121 readings gave about 62 vs 39 ns. No sampling or rendering included. Keep reuse for bounded history, not as a meaningful idle CPU optimization.
+
+## Row hover: direct versus retained paint
+
+`mise run profile:hover` builds two optimized, symbol-bearing diagnostic copies, differing only by `rune/retained-paint`. Run on a quiet Mac with Xcode 26 and cached dependencies. Under the printed `target/hover-*` directory, open `hover.svg` for a comparison or `{direct,retained}-trace/timeline.html` for searchable stacks. `runs.json` contains each step; `summary.json` reports median/min/max. Keep raw Instruments recordings local.
+
+Each variant uses 2,000 invented rows, paused sampling, a warmed viewport and 120 simulated 120 Hz steps. Six pairs alternate launch order. Timings are thread CPU without Instruments; paint is **inside** frame, input is separate. The p95 is calculated per launch. Separate continuous Time Profiler runs illustrate stack paths, not equal amounts of work. The SVG selects four consecutive samples per variant for readable named functions. Columns aren't frames. Rune counts idle skips as keep hits too.
+
+On M1 Max (macOS 15.7.7, `ff21795`, Rune `fdd556d`), crossing frame CPU fell from 162.56 to 59.27 ms per 120 steps, with 119 paints in both. Paint fell from 157.90 to 54.95 ms. Retained stacks show `keep_replay_clean → keep_copy_siblings` alongside ordinary `paint_node_box → paint_leaf_text`. Requested Rust bytes rose from 97,744 to 105,600; stripped arm64 size rose from 12,456,704 to 13,020,928 bytes. This headless test cannot establish native visual correctness, GPU cost, presentation or energy. Retained paint is enabled on main; the diagnostic removes it for the direct control. See [#22](https://github.com/vectorian-rs/rtipp/issues/22) for native follow-up.
+
+## Native stack profiles
+
+Run `mise run profile -- 30` on an unlocked Mac. Close other instances and builds, leave the 1160 × 740 default CPU window uncovered and idle, and repeat under the same power, workload and visibility. The task builds an optimized **unstripped** arm64 diagnostic under `target/profile/build`, outside the shipping build. It starts only its own child, warms for 6.5 s, measures process CPU and endpoint RSS/footprint without tracing for 30 s, then runs macOS `sample` at a nominal 1 ms interval for another 30 s. The argument sets both phases. No process rows, screenshots or app logs are exported. Keep raw diagnostic files local.
+
+Each unique directory in `target/profile/` contains:
+
+- `flame.svg` for people: open locally, read from the bottom up, hover for inclusive counts. Width means sampled wall stacks, not chronological time. Green is rtipp, blue is Rune.
+- `summary.json` for agents: revision, source-dirty flag, binary digest, machine, power, untraced usage, counted and excluded observations, hottest leaves and top full paths. Compare resource deltas separately from stack counts; inspect callers before attributing a leaf.
+- `stacks.folded` for full weighted paths. Symbols are demangled by Xcode's LLVM tools. Common waits are filtered by leaf name and reported separately; other blocked calls can remain. Sampling perturbs the process. Do not equate percentages of these stacks with CPU usage, GPU execution, power or latency.
+
+Use [Brendan Gregg's flame graph approach](https://www.brendangregg.com/blog/2024-10-29/ai-flame-graphs.html) to locate a candidate stack, change one thing, then repeat. Unlike [GPU flame graphs](https://www.brendangregg.com/blog/2025-05-01/doom-gpu-flame-graphs.html), Metal calls here are host work only. Use Instruments Metal System Trace for GPU scheduling, `mise run scroll` for presentation timing, and `mise run bench` for repeated release measurements. A short profile is not a release benchmark.
+
+### One-second sampling experiment (historical)
+
+M1 Max, macOS 15.7.7, AC, Low Power Mode off, Rust 1.99.1. One run each, 30 s untraced then 30 s sampled, default three-second display updates. Baseline `0720dc8` versus the working tree with one-second collection. Digest prefixes identify the diagnostic executables.
+
+| Full capture | SHA-256 prefix | CPU (% of one core) | RSS (MB) | Footprint (MB) | `__proc_info` / non-wait observations |
+|---|---|---:|---:|---:|---:|
+| 3 s | `4838e7163c54` | 0.63 | 79.61 | 63.21 | 194 / 315 |
+| 1 s | `94a2a221c278` | 1.86 | 80.45 | 63.20 | 330 / 483 |
+
+Both exceed the 0.5% idle goal. In the second profile, 121 observations explicitly include `proc_pidinfo` above `__proc_info`; 207 reach the leaf from the optimized worker without a visible intermediate caller. Don't assign those to a particular API. Next isolate per-process reads versus system telemetry with the same display cadence. No conclusions about power, long-term memory growth or scroll smoothness from this pair.
+
+### From hot stacks to measurable changes
+
+Use `mise run profile:sampler -- 18` to test whether hot process reads are worth changing. This is a separate optimized copy under `target/profile/sampler-*`, without a Rune window. Only that copy prevents inlining at `capture`, `process_rows`, `task_info` and `disk_bytes`. This preserves callers even when the kernel leaf is identical. In `summary.json`, `nearestSamplerFrames` counts each non-wait stack with a visible sampler frame once, at its deepest such frame. Missing frames stay unattributed. Use `stacks.folded` to check the actual callers, not just percentages.
+
+1. Measure thread CPU for capture and disposal without tracing. Compare full collection, no per-process disk reads, and system only (no process enumeration, rows or path resolution). The last two intentionally omit data; neither is a shipping optimization. Use one capture per second. Back-to-back scans favored the second scan in the pilot. Run all six mode orders with one unmeasured baseline capture per block. The argument is the number of measured captures **per mode**, a multiple of six. `cpu.json` records nanoseconds by mode, plus min/median/max milliseconds. Deltas subtract matched positions in the same order block, not simultaneous samples or differences of medians.
+2. In a separate process, collect full-only wall stacks for the requested number of seconds. Check whether the named frames agree with the untraced CPU experiments. The probe changes code generation; don't substitute its timings for the shipping app's.
+3. Test a behavior-preserving candidate against the original using `mise run profile` and repeated release benchmarks. Preserve counter baselines, verified PID identity, unavailable values and chart density. Use fixed-work Rune checks for presentation changes, not sampler timings.
+
+#### M1 Max sampler results at `48f1c20` with the diagnostic copy
+
+macOS 15.7.7, AC, Low Power Mode off. Median thread CPU ms per capture; the last two columns are medians of matched differences.
+
+| Samples per mode | Full | Without disk | System only | Full − without disk | Full − system only |
+|---:|---:|---:|---:|---:|---:|
+| 18 | 16.85 | 11.95 | 0.81 | 3.99 | 16.05 |
+| 12 | 14.16 | 11.57 | 0.85 | 2.54 | 13.07 |
+
+In the separate full-only traces, `disk_bytes` accounted for 139/215 and 119/176 `__proc_info` observations; `task_info` accounted for the other 76 and 57. But the disk CPU differences included negative pairs in both runs. The hottest wall stack alone is a poor estimate of recoverable CPU. Even the no-disk case exceeds the whole app's 5 ms/s idle CPU budget at one capture per second. Test process enumeration and task reads together before tuning chart rendering. The app subsequently returned to 3/5/10-second collection, with one chart slot per sample. The isolated diagnostic deliberately retains its one-second stress schedule.
 
 ## What to borrow
 

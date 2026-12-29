@@ -1,63 +1,80 @@
 use crate::Capture;
 use std::collections::VecDeque;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Instant, SystemTime};
 
-// 41 points at 3s including both endpoints, with room for rapid resumes.
-const LIMIT: usize = 64;
-const WINDOW: Duration = Duration::from_secs(120);
+pub const LIMIT: usize = 121;
 
 #[derive(Debug, PartialEq)]
 pub struct Point {
     pub sampled: Instant,
     pub at: SystemTime,
     pub gap_before: bool,
-    pub cores: Box<[Option<f32>]>,
+    pub cores: Vec<Option<f32>>,
     pub gpu_percent: Option<f32>,
     pub rx_tx_bytes_per_sec: Option<(f64, f64)>,
 }
 
-impl Point {
-    pub fn new(sampled: Instant, c: &Capture, gap_before: bool) -> Self {
-        Self {
-            sampled,
-            at: c.at,
-            gap_before,
-            cores: c.overview.cores.as_slice().into(),
-            gpu_percent: c.overview.gpu.usage,
-            rx_tx_bytes_per_sec: c.overview.rates,
-        }
-    }
-}
-
 #[derive(Default)]
 pub struct History {
-    pub points: VecDeque<Point>,
+    // Active samples are the suffix; unused slots retain their per-core buffers.
+    slots: VecDeque<Point>,
+    len: usize,
+    pub width: usize, // Sample slots including a blank between discontinuous runs.
 }
 
 impl History {
-    pub fn expire(&mut self, now: Instant) {
-        while self
-            .points
-            .front()
-            .is_some_and(|p| now.duration_since(p.sampled) > WINDOW)
-        {
-            self.points.pop_front();
+    pub fn iter(&self) -> impl DoubleEndedIterator<Item = &Point> + ExactSizeIterator {
+        self.slots.iter().skip(self.slots.len() - self.len)
+    }
+
+    pub fn clear(&mut self) {
+        self.len = 0;
+        self.width = 0;
+    }
+
+    fn next(&mut self, sampled: Instant, cores: usize, gap: bool) -> Option<&mut Point> {
+        if self.len > 0 && self.slots.back()?.sampled > sampled {
+            return None;
+        }
+        if self.slots.is_empty() {
+            self.slots = VecDeque::with_capacity(LIMIT);
+            self.slots.resize_with(LIMIT, || Point {
+                sampled,
+                at: SystemTime::UNIX_EPOCH,
+                gap_before: false,
+                cores: vec![None; cores],
+                gpu_percent: None,
+                rx_tx_bytes_per_sec: None,
+            });
+        }
+        self.width += 1 + usize::from(self.len > 0 && gap);
+        while self.width > LIMIT {
+            self.len -= 1;
+            self.width -= 1 + usize::from(self.slots[LIMIT - self.len].gap_before);
+        }
+        self.slots.rotate_left(1);
+        self.len += 1;
+        self.slots.back_mut()
+    }
+
+    pub fn record(&mut self, sampled: Instant, c: &Capture, gap_before: bool) {
+        if let Some(slot) = self.next(sampled, c.overview.cores.len(), gap_before) {
+            slot.sampled = sampled;
+            slot.at = c.at;
+            slot.gap_before = gap_before;
+            slot.cores.clone_from(&c.overview.cores);
+            slot.gpu_percent = c.overview.gpu.usage;
+            slot.rx_tx_bytes_per_sec = c.overview.rates;
         }
     }
 
-    pub fn push(&mut self, point: Point) {
-        if self
-            .points
-            .back()
-            .is_some_and(|p| p.sampled > point.sampled)
-        {
-            return;
+    pub fn append(&mut self, pending: &mut Self) {
+        for point in pending.slots.iter_mut().skip(LIMIT - pending.len) {
+            if let Some(slot) = self.next(point.sampled, point.cores.len(), point.gap_before) {
+                std::mem::swap(slot, point);
+            }
         }
-        self.expire(point.sampled);
-        if self.points.len() == LIMIT {
-            self.points.pop_front();
-        }
-        self.points.push_back(point);
+        pending.clear();
     }
 }
 
@@ -65,6 +82,7 @@ impl History {
 mod tests {
     use super::*;
     use crate::State;
+    use std::time::Duration;
 
     fn capture() -> Capture {
         Capture {
@@ -94,99 +112,109 @@ mod tests {
         slot.publish((0, Ok(capture())), Some(end));
         drop(slot);
         assert!(s.poll());
-        let points = &s.history.points;
+        let points: Vec<_> = s.history.iter().collect();
         assert_eq!(points.len(), 3);
         assert_eq!(points[0].sampled, start);
         assert_eq!(points[0].gpu_percent, None);
         assert_eq!(points[0].rx_tx_bytes_per_sec, None);
         assert_eq!(
-            points[1],
+            *points[1],
             Point {
                 sampled: start + Duration::from_millis(7500),
                 at: SystemTime::UNIX_EPOCH + Duration::from_secs(8),
                 gap_before: false,
-                cores: Box::new([None, Some(99.5)]),
+                cores: vec![None, Some(99.5)],
                 gpu_percent: Some(0.0),
                 rx_tx_bytes_per_sec: Some((0.0, 321.5)),
             }
         );
-        assert_eq!(points[2], Point::new(end, &capture(), true));
+        assert_eq!(points[2].sampled, end);
+        assert!(points[2].gap_before);
         assert!(!s.poll());
     }
 
     #[test]
-    fn pause_freezes_resume_expires_and_late_results_never_cross_generations() {
+    fn pause_freezes_history_and_late_results_never_cross_generations() {
         let mut s = State::new();
         let now = Instant::now();
-        let old = now - WINDOW - Duration::from_secs(1);
-        s.history.push(Point::new(old, &capture(), true));
+        let old = now - Duration::from_secs(180);
+        s.history.record(old, &capture(), true);
         s.history
-            .push(Point::new(now - Duration::from_secs(5), &capture(), false));
+            .record(now - Duration::from_secs(5), &capture(), false);
         s.toggle();
         s.latest
             .lock()
             .unwrap()
             .publish((0, Ok(capture())), Some(now));
         assert!(!s.poll());
-        assert_eq!(s.history.points.len(), 2);
+        assert_eq!(s.history.iter().len(), 2);
         s.toggle();
-        assert_eq!(s.history.points.len(), 1);
+        assert_eq!(s.history.iter().len(), 2);
         let mut slot = s.latest.lock().unwrap();
         slot.publish((0, Ok(capture())), Some(now));
         slot.publish((2, Ok(capture())), Some(now));
         drop(slot);
         assert!(s.poll());
-        assert_eq!(s.history.points.len(), 2);
-        assert!(s.history.points[1].gap_before);
+        assert_eq!(s.history.iter().len(), 3);
+        assert!(s.history.iter().next_back().unwrap().gap_before);
+        assert_eq!(s.history.width, 4);
         s.latest
             .lock()
             .unwrap()
             .publish((2, Ok(capture())), Some(old));
         assert!(s.poll());
-        assert_eq!(s.history.points.len(), 2);
+        assert_eq!(s.history.iter().len(), 3);
     }
 
     #[test]
-    fn delivery_and_failure_age_out_old_points_without_replacing_stale_data() {
+    fn failure_preserves_readings_and_reserves_a_gap_on_recovery() {
         let mut s = State::new();
-        let old = Instant::now() - WINDOW - Duration::from_secs(1);
+        let now = Instant::now();
         s.latest
             .lock()
             .unwrap()
-            .publish((0, Ok(capture())), Some(old));
+            .publish((0, Ok(capture())), Some(now));
         assert!(s.poll());
-        assert!(s.history.points.is_empty());
-        s.history.push(Point::new(old, &capture(), true));
         s.latest
             .lock()
             .unwrap()
             .publish((0, Err("failed".into())), None);
         assert!(s.poll());
-        assert!(s.history.points.is_empty());
+        assert_eq!(s.history.width, 1);
         assert!(s.capture.is_some() && s.error.is_some());
+        s.latest
+            .lock()
+            .unwrap()
+            .publish((0, Ok(capture())), Some(now + Duration::from_secs(10)));
+        assert!(s.poll());
+        assert_eq!(s.history.width, 3);
     }
 
     #[test]
-    fn hard_cap_and_inclusive_monotonic_window() {
+    fn ring_reuses_slots_and_counts_gaps_not_seconds() {
         let mut h = History::default();
         let start = Instant::now();
         let mut sample = capture();
         sample.overview.cores = vec![Some(10.); 32];
-        for i in 0..=LIMIT {
-            h.push(Point::new(
-                start + Duration::from_millis(i as u64),
-                &sample,
-                false,
-            ));
+        h.record(start, &sample, true);
+        let first = h.iter().next().unwrap().cores.as_ptr();
+        assert_eq!(h.slots.capacity(), LIMIT);
+        for i in 1..=LIMIT {
+            h.record(start + Duration::from_secs(i as u64 * 10), &sample, false);
         }
-        assert_eq!(h.points.len(), LIMIT);
-        let core_bytes: usize = h.points.iter().map(|pt| size_of_val(&*pt.cores)).sum();
-        assert_eq!(core_bytes, LIMIT * 32 * size_of::<Option<f32>>());
-        assert!(h.points.capacity() * size_of::<Point>() + core_bytes <= 23 * 1024);
-        assert_eq!(h.points[0].sampled, start + Duration::from_millis(1));
-        h.expire(h.points[0].sampled + WINDOW);
-        assert_eq!(h.points.len(), LIMIT);
-        h.expire(h.points[0].sampled + WINDOW + Duration::from_nanos(1));
-        assert_eq!(h.points.len(), LIMIT - 1);
+        assert_eq!(h.iter().len(), LIMIT);
+        assert_eq!(h.iter().next_back().unwrap().cores.as_ptr(), first);
+        let oldest = h.iter().next().unwrap().sampled;
+        assert_eq!(oldest, start + Duration::from_secs(10));
+        for i in 1..=LIMIT {
+            h.record(
+                start + Duration::from_secs((LIMIT + i) as u64 * 10),
+                &sample,
+                true,
+            );
+            assert!(h.width <= LIMIT);
+        }
+        assert_eq!(h.iter().len(), LIMIT.div_ceil(2));
+        assert_eq!(h.width, LIMIT);
     }
 }

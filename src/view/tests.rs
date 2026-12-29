@@ -36,7 +36,7 @@ fn font_shortcuts_bound_and_reset_without_changing_selection() {
     }
 }
 
-fn capture(tick: u64) -> Capture {
+pub(super) fn capture(tick: u64) -> Capture {
     let rows = [
         ("Studio", None),
         ("Orbit", Some(0.)),
@@ -342,11 +342,11 @@ fn gpu_view_shows_system_samples_and_separate_process_context() {
         let start = std::time::Instant::now();
         for (sec, value) in [(0, Some(0.)), (3, None), (12, Some(100.)), (22, Some(20.))] {
             capture.overview.gpu.usage = value;
-            s.history.push(crate::history::Point::new(
+            s.history.record(
                 start + std::time::Duration::from_secs(sec),
                 capture,
                 sec == 12,
-            ));
+            );
         }
         let mut rt = rune::Runtime::new(s, window, size, rune::Env::new(true, 1.));
         rt.frame(0.);
@@ -360,7 +360,7 @@ fn gpu_view_shows_system_samples_and_separate_process_context() {
             "0.0%",
             "100.0%",
             "40.0%",
-            "Last 2 min",
+            "History",
         ] {
             let [x, _, w, _] = elements
                 .iter()

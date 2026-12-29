@@ -387,12 +387,11 @@ pub fn window(state: &State, cx: &mut Cx<State>) -> El {
     if let Some(capture) = &state.capture
         && height >= min_height
     {
-        let points = &state.history.points;
         let version = (
             capture.at,
-            points.front().map(|p| p.sampled),
-            points.back().map(|p| p.sampled),
-            points.len(),
+            state.history.iter().next().map(|p| p.sampled),
+            state.history.iter().next_back().map(|p| p.sampled),
+            state.history.iter().len(),
             state.metric,
             state.core_meters,
             p.surface,

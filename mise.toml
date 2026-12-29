@@ -17,6 +17,39 @@ run = [
   ''',
 ]
 
+[tasks."performance:snapshot"]
+description = "Record native diagnostic: baseline|candidate [seconds] [runs]"
+env = { MACOSX_DEPLOYMENT_TARGET = "15.0" }
+run = "bun scripts/profile/snapshot.ts"
+
+[tasks."performance:compare"]
+description = "Compare local baseline and candidate snapshots"
+run = "bun scripts/profile/compare.ts"
+
+[tasks.profile]
+description = "Measure idle resources then sample native wall stacks: [seconds per phase]"
+env = { MACOSX_DEPLOYMENT_TARGET = "15.0" }
+run = "bun scripts/profile/run.ts"
+
+[tasks."profile:names"]
+description = "Compare five name representations on synthetic rows; --live adds separate captures"
+env = { MACOSX_DEPLOYMENT_TARGET = "15.0" }
+run = "bun scripts/profile/names.ts"
+
+[tasks."profile:combined"]
+description = "Compare packed names and memoized rows together against the current sampler and Rune table"
+run = "bun scripts/profile/names.ts --combined"
+
+[tasks."profile:hover"]
+description = "Compare direct and retained paint on invented rows, then sample each with Instruments"
+env = { MACOSX_DEPLOYMENT_TARGET = "15.0" }
+run = "bun scripts/profile/hover.ts"
+
+[tasks."profile:sampler"]
+description = "Compare sampler thread CPU and collect named full-capture stacks: [rounds, multiple of 6]"
+env = { MACOSX_DEPLOYMENT_TARGET = "15.0" }
+run = "bun scripts/profile/sampler.ts"
+
 [tasks.bench]
 description = "Measure three sequential idle runs (set BUILD_REVISION for the supplied release build)"
 run = "bun scripts/bench.ts target/aarch64-apple-darwin/release/rtipp 3"
@@ -40,7 +73,7 @@ run = "bun scripts/agent/refresh.ts"
 [tasks."agent:all"]
 description = "Run the headless rendering suite sequentially, without opening a native window"
 run = [
-  "bun test scripts/scroll",
+  "bun test scripts/scroll scripts/profile",
   { task = "agent" },
   { task = "agent:a11y" },
   { task = "agent:refresh", args = ["700", "current"] },

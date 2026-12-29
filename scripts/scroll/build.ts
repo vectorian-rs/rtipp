@@ -2,9 +2,8 @@ import assert from "node:assert/strict";
 import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
 
-export function diagnostic(dir: string) {
+export function diagnostic(dir: string, rows?: "fixture") {
   cpSync("src", `${dir}/src`, { recursive: true });
-  copyFileSync("scripts/agent/fixture.rs", `${dir}/src/fixture.rs`);
   copyFileSync("Cargo.lock", `${dir}/Cargo.lock`);
   // Cargo can reuse an earlier copy's dep-info when both crates share a target directory.
   const name = `rtipp-${basename(dir)}`;
@@ -19,13 +18,16 @@ export function diagnostic(dir: string) {
     }
     writeFileSync(path, source);
   }
-  instrument("main", [["mod fps;", "mod fps;\nmod fixture;"]]);
+  if (rows === "fixture") {
+    copyFileSync("scripts/agent/fixture.rs", `${dir}/src/fixture.rs`);
+    instrument("main", [["mod fps;", "mod fps;\nmod fixture;"]]);
+  }
   return { name, instrument };
 }
 
 // Keep all diagnostic hooks (including forced redraws) out of the shipped application.
 export function build(dir: string) {
-  const { name, instrument } = diagnostic(dir);
+  const { name, instrument } = diagnostic(dir, "fixture");
   copyFileSync("scripts/scroll/probe.rs", `${dir}/src/probe.rs`);
   copyFileSync("scripts/scroll/work.rs", `${dir}/src/work.rs`);
   instrument("main", [
