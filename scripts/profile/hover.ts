@@ -34,7 +34,7 @@ function build(dir: string) {
   assert(pin && cargo.includes("strip = true"));
   writeFileSync(
     manifest,
-    cargo.replace("strip = true", "strip = false") + `\n[dependencies.rune-present]\n${pin[1]}\n`,
+    cargo.replace(', "retained-paint"', "").replace("strip = true", "strip = false") + `\n[dependencies.rune-present]\n${pin[1]}\n`,
   );
   const target = "aarch64-apple-darwin";
   // Expose Rune's own stage hook; no new package in the resolved graph.
