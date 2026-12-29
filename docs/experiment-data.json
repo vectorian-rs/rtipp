@@ -1,0 +1,438 @@
+{
+  "source": "850898656f818b2788ec15ee5b830010aedee8d9",
+  "hardware": "M1 Max, macOS 15.7.7, AC, Low Power Mode off",
+  "units": "Thread CPU ns per operation, control then candidate arrays, same index = pair. Wall observations are separate.",
+  "experiments": {
+    "1": {
+      "name": "Fresh 1024-record first read with sized fallback",
+      "columns": [
+        "pair",
+        "candidate",
+        "ns",
+        "processCount"
+      ],
+      "runs": [
+        [0, false, 12055625, 751],
+        [0, false, 15519291, 751],
+        [0, true, 17889958, 751],
+        [0, true, 6241666, 751],
+        [1, true, 10129000, 751],
+        [1, true, 16274625, 751],
+        [1, false, 3020917, 753],
+        [1, false, 9385542, 751],
+        [2, false, 7096375, 752],
+        [2, false, 7763875, 752],
+        [2, true, 6574000, 752],
+        [2, true, 8725458, 752],
+        [3, true, 6352000, 752],
+        [3, true, 8964542, 752],
+        [3, false, 6899792, 752],
+        [3, false, 2771209, 752],
+        [4, false, 11598042, 752],
+        [4, false, 15388209, 752],
+        [4, true, 11586958, 752],
+        [4, true, 5761041, 752],
+        [5, true, 5694542, 752],
+        [5, true, 10059583, 752],
+        [5, false, 16619875, 752],
+        [5, false, 8658500, 752],
+        [6, false, 7085167, 752],
+        [6, false, 4337833, 752],
+        [6, true, 15621000, 752],
+        [6, true, 6475916, 752],
+        [7, true, 12515750, 752],
+        [7, true, 11306875, 752],
+        [7, false, 7895375, 752],
+        [7, false, 4134084, 754]
+      ],
+      "wall": [
+        {
+          "sha256": "9a9906ed7c32888aa73375e966b683a0885faf73438f692b503cfab51b457779",
+          "nonWait": 92,
+          "leaves": [
+            [
+              "__proc_info",
+              66
+            ],
+            [
+              "__sysctl",
+              10
+            ],
+            [
+              "<rtipp_sampler_one::sample::Sampler>::process_rows",
+              7
+            ],
+            [
+              "_platform_memmove",
+              3
+            ]
+          ]
+        },
+        {
+          "sha256": "9a9906ed7c32888aa73375e966b683a0885faf73438f692b503cfab51b457779",
+          "nonWait": 139,
+          "leaves": [
+            [
+              "__proc_info",
+              109
+            ],
+            [
+              "__sysctl",
+              19
+            ],
+            [
+              "<rtipp_sampler_one::sample::Sampler>::process_rows",
+              2
+            ],
+            [
+              "_pthread_exit_if_canceled",
+              1
+            ]
+          ]
+        }
+      ]
+    },
+    "2": {
+      "name": "Shaping attribution only, current 700-row mixed refresh",
+      "cpuSamples": {
+        "running": 5510,
+        "inclusive": {
+          "shape_single_run": 3,
+          "layout_with_scratch": 9,
+          "paint_leaf_text": 336,
+          "refresh::view::table::process": 433,
+          "__thread_selfusage": 136
+        }
+      },
+      "candidate": null
+    },
+    "3": {
+      "name": "Version hash, not row memoization",
+      "sha256": "73c2ed2934c13c0bc48ec0c97800ed3b1a42690336058500b12dfc8850e78151",
+      "cpuSamples": [
+        {
+          "running": 5510,
+          "inclusive": {
+            "shape_single_run": 3,
+            "layout_with_scratch": 9,
+            "paint_leaf_text": 336,
+            "refresh::view::table::process": 433,
+            "__thread_selfusage": 136
+          }
+        },
+        {
+          "running": 5326,
+          "inclusive": {
+            "shape_single_run": 5,
+            "layout_with_scratch": 9,
+            "paint_leaf_text": 337,
+            "refresh::view::table::process": 341,
+            "__thread_selfusage": 159
+          }
+        }
+      ],
+      "launchMedians": {
+        "R0": [
+          [2745833, 2845042, 2839833, 2841291, 2772875, 2895417],
+          [2778375, 2733583, 2782500, 2938583, 2752125, 2667416]
+        ],
+        "R1": [
+          [1940292, 2033709, 1898208, 1923625, 1902917, 2102250],
+          [1936416, 1908708, 1930458, 2021208, 2008291, 1870209]
+        ],
+        "R2": [
+          [2084208, 2086792, 2091125, 2069750, 2093375, 2117041],
+          [2028333, 2033000, 2135459, 2046291, 2016959, 2005292]
+        ],
+        "R3": [
+          [1654750, 1640625, 1652084, 1651334, 1675833, 1684000],
+          [1732667, 1727916, 1765500, 1745542, 1630792, 1603458]
+        ],
+        "R4": [
+          [813667, 847209, 816959, 827709, 847583, 827833],
+          [827542, 828000, 818916, 786417, 782750, 786250]
+        ],
+        "R5": [
+          [2001709, 1965791, 1988583, 1961375, 2024416, 1976667],
+          [1934333, 1994250, 2065500, 1935292, 1994333, 1878958]
+        ],
+        "R6": [
+          [2424708, 2511333, 2506708, 2502709, 2426541, 2483542],
+          [2394958, 2400750, 2487167, 2471417, 2421250, 2366958]
+        ],
+        "R7": [
+          [3060458, 3025500, 3076791, 3129584, 2943334, 3101292],
+          [3184542, 3173750, 3103666, 3187791, 3172167, 2948667]
+        ],
+        "R8": [
+          [2275750, 2262000, 2419708, 2249750, 2227084, 2288542],
+          [2321667, 2249375, 2253250, 2340292, 2205667, 2264084]
+        ],
+        "R9": [
+          [4840791, 4772666, 5009250, 4777875, 4723000, 4748625],
+          [4974333, 4718834, 5192791, 4876083, 4694459, 4750750]
+        ],
+        "scroll": [
+          [1795041, 1795375, 1773542, 1750000, 1733417, 1738417],
+          [1834875, 1731250, 1859667, 1820833, 1764333, 1718708]
+        ]
+      }
+    },
+    "4": {
+      "name": "Historical native pilot, not comparable",
+      "matchedBuffers": 76,
+      "medianMicroseconds": {
+        "host": 217.979,
+        "vertex": 67.354,
+        "fragment": 1048.6875
+      },
+      "candidate": null
+    },
+    "5": {
+      "name": "Inline names incl. drop",
+      "sets": [
+        [
+          [107241.666, 75967.666, 77612.416, 77806.418, 75972, 77867.25, 76055.334, 78836.168],
+          [104128.916, 90746.834, 89246.666, 88389.916, 88989.168, 87588.5, 88915.5, 87834.334]
+        ],
+        [
+          [81366.5, 76343.416, 75327.916, 74709.666, 75358.25, 75078.25, 74728.582, 81236.332],
+          [87049.084, 86856.418, 86286.25, 87351, 86939.584, 87272.5, 88237.5, 89910.834]
+        ]
+      ],
+      "wall": [
+        {
+          "sha256": "8d9468825c8a44f5c887870d212cf54bc2e29d93b653ec34df9776e55a30a949",
+          "nonWait": 2518,
+          "leaves": [
+            [
+              "rtipp_probe_base::sample::make",
+              471
+            ],
+            [
+              "<core::str::lossy::Utf8Chunks as core::iter::traits::iterator::Iterator>::next",
+              403
+            ],
+            [
+              "_nanov2_free",
+              389
+            ],
+            [
+              "nanov2_malloc_type",
+              225
+            ]
+          ]
+        },
+        {
+          "sha256": "e37431fc4309163a3b6cb265e3560459d1504b90273bb2ef9a4c81b3886094ea",
+          "nonWait": 2549,
+          "leaves": [
+            [
+              "rtipp_probe_test::sample::make",
+              686
+            ],
+            [
+              "_platform_memmove",
+              682
+            ],
+            [
+              "<core::str::lossy::Utf8Chunks as core::iter::traits::iterator::Iterator>::next",
+              282
+            ],
+            [
+              "DYLD-STUB$$memcpy",
+              178
+            ]
+          ]
+        }
+      ]
+    },
+    "6": {
+      "name": "Two counter maps",
+      "sets": [
+        [
+          [42783.958, 41950.375, 43046.791, 42006.167, 43326.792, 42009.542, 43096.334, 43063.709],
+          [43356.583, 43367.292, 42023.25, 43208.417, 42282.75, 44020.584, 44067.75, 43066]
+        ],
+        [
+          [41155.833, 41342.041, 41087.291, 41636, 41178, 41488.5, 41510.667, 40937.209],
+          [41217.25, 42030.542, 42889.167, 41247.542, 42350.083, 42083.333, 40935.458, 41538.75]
+        ]
+      ],
+      "wall": [
+        {
+          "sha256": "8d9468825c8a44f5c887870d212cf54bc2e29d93b653ec34df9776e55a30a949",
+          "nonWait": 2512,
+          "leaves": [
+            [
+              "rtipp_probe_base::sample::counters_update",
+              550
+            ],
+            [
+              "<std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&(u32, u64)>",
+              530
+            ],
+            [
+              "<std::hash::random::DefaultHasher as core::hash::Hasher>::write",
+              521
+            ],
+            [
+              "core::hash::sip::u8to64_le",
+              449
+            ]
+          ]
+        },
+        {
+          "sha256": "e37431fc4309163a3b6cb265e3560459d1504b90273bb2ef9a4c81b3886094ea",
+          "nonWait": 2540,
+          "leaves": [
+            [
+              "rtipp_probe_test::sample::counters_update",
+              1007
+            ],
+            [
+              "<std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&(u32, u64)>",
+              471
+            ],
+            [
+              "<std::hash::random::DefaultHasher as core::hash::Hasher>::write",
+              414
+            ],
+            [
+              "core::hash::sip::u8to64_le",
+              279
+            ]
+          ]
+        }
+      ]
+    },
+    "7": {
+      "name": "Process buffer reuse",
+      "sets": [
+        [
+          [86982.66666666667, 148993, 313979.1666666667, 116545.16666666667, 180809, 83996.5, 193875, 153656.25],
+          [268163.25, 112781.25, 99802.08333333333, 110576.41666666667, 130468.75, 168270.83333333334, 385281.25, 325586.8333333333]
+        ],
+        [
+          [78371.5, 282340.25, 78461.75, 111194.41666666667, 98711.83333333333, 79451.41666666667, 138756.91666666666, 78013.83333333333],
+          [80256.91666666667, 82031.25, 264614.5833333333, 136770.83333333334, 229277.83333333334, 83395.83333333333, 79281.25, 117340.25]
+        ]
+      ],
+      "wall": [
+        {
+          "sha256": "8d9468825c8a44f5c887870d212cf54bc2e29d93b653ec34df9776e55a30a949",
+          "nonWait": 77,
+          "leaves": [
+            [
+              "__sysctl",
+              67
+            ],
+            [
+              "_pthread_exit_if_canceled",
+              3
+            ],
+            [
+              "__thread_selfusage",
+              2
+            ],
+            [
+              "rtipp_probe_base::main::{closure#1}",
+              2
+            ]
+          ]
+        },
+        {
+          "sha256": "e37431fc4309163a3b6cb265e3560459d1504b90273bb2ef9a4c81b3886094ea",
+          "nonWait": 131,
+          "leaves": [
+            [
+              "__sysctl",
+              114
+            ],
+            [
+              "clock_get_time",
+              12
+            ],
+            [
+              "__thread_selfusage",
+              3
+            ],
+            [
+              "_pthread_exit_if_canceled",
+              1
+            ]
+          ]
+        }
+      ],
+      "processCounts": [
+        [
+          [752, 752.75, 752, 752, 752, 752, 752, 752],
+          [752, 754, 752, 752, 752, 752, 752, 752]
+        ],
+        [
+          [752, 752, 752, 752, 752, 752, 752, 752],
+          [752, 752, 752, 752, 752, 752, 752, 752]
+        ]
+      ]
+    },
+    "8": {
+      "name": "History storage",
+      "sets": [
+        [
+          [62.049875, 55.130167, 55.208583, 55.039417, 55.107042, 53.750042, 54.397333, 54.567541],
+          [27.237083, 26.863708, 26.473042, 26.79775, 27.209375, 26.933375, 26.720875, 26.5725]
+        ],
+        [
+          [59.965541, 54.622625, 53.303333, 53.28, 53.50875, 53.185292, 52.44, 53.317959],
+          [42.718833, 25.913041, 25.855375, 25.857333, 26.134833, 26.001667, 26.304042, 26.282208]
+        ]
+      ],
+      "wall": [
+        {
+          "sha256": "8d9468825c8a44f5c887870d212cf54bc2e29d93b653ec34df9776e55a30a949",
+          "nonWait": 2528,
+          "leaves": [
+            [
+              "_platform_memmove",
+              464
+            ],
+            [
+              "<rtipp_probe_base::base::History>::expire",
+              329
+            ],
+            [
+              "rtipp_probe_base::main::{closure#1}",
+              324
+            ],
+            [
+              "<std::sys::pal::unix::time::Timespec>::sub_timespec",
+              231
+            ]
+          ]
+        },
+        {
+          "sha256": "e37431fc4309163a3b6cb265e3560459d1504b90273bb2ef9a4c81b3886094ea",
+          "nonWait": 2515,
+          "leaves": [
+            [
+              "rtipp_probe_test::main::{closure#1}",
+              852
+            ],
+            [
+              "<rtipp_probe_test::pr::History>::next",
+              693
+            ],
+            [
+              "core::ptr::swap_nonoverlapping_bytes::swap_nonoverlapping_chunks::<8>",
+              668
+            ],
+            [
+              "<alloc::collections::vec_deque::VecDeque<rtipp_probe_test::pr::Point>>::slice_ranges::<core::ops::range::RangeFull>",
+              147
+            ]
+          ]
+        }
+      ]
+    }
+  }
+}
