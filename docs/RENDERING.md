@@ -144,7 +144,9 @@ This is a functional check. Rune can force diagnostic frames at rest, and the vi
 
 ### Combined handoff check
 
-The toolbar counts presentations with a changed horizontal or vertical table offset. Rune's encoded and presented callbacks match by sequence, so a later input cannot change an earlier frame's offset. The queue retains at most 32 drawn offsets; discarded frames do not change the last visible offset. The native scroll report still counts **all** presentations. The earlier timestamp-only replay below predates this distinction.
+The toolbar measures app presentation FPS during scrolling, not offset changes per second. Match encoded and presented callbacks by sequence (up to 32 pending offsets). Only actual, increasing [presentation timestamps](https://developer.apple.com/documentation/metal/mtldrawable/presentedtime) advance the frame count. A change on either table axis records the timestamp and cumulative count. Divide the difference in counts by elapsed seconds, as in [Apple's presentation example](https://developer.apple.com/documentation/metal/mtldrawable/addpresentedhandler(_:)). Never count a discard or substitute a display-link target. A rate is not a [hitch measurement](https://developer.apple.com/videos/play/tech-talks/10855/); keep presentation gaps and movement gaps separate.
+
+Five changes confirm motion. A stationary presentation inside the window counts, but cannot publish or postpone Last. After more than 200 ms without motion, intervening stationary presentations indicate a break; without them we retain the slow-frame confirmation path. A full second always resets the window. This infers activity from visible changes, not physical gesture phases. In a recorded 200 ms window, eight moving frames out of 22 presentations gave 35 changes/s but 105 presented FPS. The regression test preserves that distinction.
 
 With the smaller overscan and stack keys together, the 700-row runtime fixture built 19 rows and formatted 152 fields for 13 visible rows on identical and offscreen-only updates (22/176 on the worker's original base). R6 with five-digit PIDs used 401 vs 1,801 Rust allocation requests and 20,578 vs 37,378 requested bytes for stack vs legacy keys. Version hashing removed key callbacks but not row builds or allocations. These are not retained bytes or a demonstrated CPU speedup.
 
@@ -160,6 +162,23 @@ The runner checks power, lock, other builds, main display scale and maximum Hz a
 
 - Presentation intervals and redraw-end-to-presentation delays are in ms. The latter is not input latency. The report joins presentations to the last draw attempt for that sequence. It separates frames containing a UI update from other frames with row builds and reports nested stage times separately. An absent stage contributes zero observed time, not proof the underlying work was free. `label` records changed Rune LiveText at draw time, not a screenshot or proof of display.
 - CPU is percent of one core over an approximately aligned six-second host interval measured from process spawn. CPU ms per viewport change is approximate. RSS and footprint are endpoint bytes, not idle memory. Compare medians and ranges; don't infer power, actual trackpad latency or GPU time from this script.
+
+### Investigating a low FPS label
+
+Use the same foreground conditions as `scroll`. The following tasks build **diagnostic copies only**. Keep the local `target/frames-*/` directory private: Instruments can record other system activity. Do not compare traced timings to untraced timings.
+
+| `mise run scroll:frames -- …` | Question |
+| --- | --- |
+| `gesture` | Scroll continuously, then flick, reverse, and try short separated bursts. Repeat with sampling paused. Quit with ⌘Q within three minutes. Does a low `publish` window contain repeated long intervals or one gap? |
+| `script` | Can a fixed 1,000 pt/s path reproduce it without trackpad input? Check the middle six seconds, not launch or rest. |
+| `trace` | Which **running** main-thread stacks fall inside redraws ending in normal (≤12.5 ms) vs late (≥25 ms) presentation intervals? |
+| `metal` | Same scripted motion with Time Profiler and Metal System Trace. Inspect matched command buffers separately from presented frames. |
+| `compare double` | Does explicitly limiting Rune to two drawables change acquisition delays, misses and movement cadence? |
+| `compare damage` / `compare large` | Does partial damage activate, first with the default backing cap, then with large backings allowed? Check `partialWhole` and fallback reasons before interpreting cost. |
+
+Each comparison runs four alternating pairs against the shipping configuration. Check exposure, effective frame latency after launch, row counts, power and display mode. Focus checks cannot prove the window was uncovered. Inspect `events.log` by sequence and `report.json` for actual movement gaps, label windows, refresh overlap, stage times (µs), and counter deltas between first and last observations. Missing telemetry is not zero. Scroll notifications are not physical gesture boundaries. A long movement gap can include stationary presentations; an isolated 33 ms interval is not sustained 30 FPS.
+
+`timeline.json` contains symbolicated samples in Instruments time (ns); divide by 1,000 and add `clock.offsetUs` for probe time. Two 16 ms CPU markers outside motion estimate that offset. Reject weak or inconsistent markers. Exclude samples within 1 ms of redraw boundaries; short redraws can have no eligible samples. Sampling misses blocked time, and work queued earlier can delay a later presentation. Never add nested stages or infer a cause from stack frequency alone. Confirm with a repeated single-change comparison and the expected change in the suspected mechanism.
 
 ### Overscan candidate
 

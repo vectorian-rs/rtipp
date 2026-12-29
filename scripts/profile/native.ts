@@ -85,7 +85,7 @@ export function parse(xml: string, pid: number, tables: string[], cpuOnly = fals
   return { cpu, metal: [...host, ...gpu] };
 }
 
-export async function native(dir: string, pid: number, seconds: number, cpuProbe?: string) {
+export async function native(dir: string, pid: number, seconds: number, cpuProbe?: string, symbol = "rtipp_performance::") {
   const file = `${dir}/native.trace`,
     xml = `${dir}/lanes.xml`;
   const proc = Bun.spawn(
@@ -117,7 +117,7 @@ export async function native(dir: string, pid: number, seconds: number, cpuProbe
     assert(Bun.spawnSync([...cmd, "--xpath", path, "--output", xml], { stderr: "inherit" }).success);
     const trace = parse(readFileSync(xml, "utf8"), pid, tables, !!cpuProbe);
     assert(
-      trace.cpu.some((r) => r.frames.some((f) => f.includes(cpuProbe ?? "rtipp_performance::"))),
+      trace.cpu.some((r) => r.frames.some((f) => f.includes(cpuProbe ?? symbol))),
       "Missing application symbols",
     );
     return trace;

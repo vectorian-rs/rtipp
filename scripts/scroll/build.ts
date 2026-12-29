@@ -26,7 +26,7 @@ export function diagnostic(dir: string, rows?: "fixture") {
 }
 
 // Keep all diagnostic hooks (including forced redraws) out of the shipped application.
-export function build(dir: string) {
+export function build(dir: string, variant?: "default" | "double" | "damage" | "large") {
   const { name, instrument } = diagnostic(dir, "fixture");
   copyFileSync("scripts/scroll/probe.rs", `${dir}/src/probe.rs`);
   copyFileSync("scripts/scroll/work.rs", `${dir}/src/work.rs`);
@@ -46,8 +46,38 @@ export function build(dir: string) {
     ["s.fps.watch(1)", "{ let watch = s.fps.watch(1); move |p: rune::ScrollPos| { crate::probe::Y.store(p.offset[1] as usize, std::sync::atomic::Ordering::Relaxed); watch(p); } }"],
     ["fn process(p: &Palette, s: &State, i: usize) -> El {", "$& crate::probe::ROWS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);"],
   ]);
+  if (variant) {
+    copyFileSync("scripts/scroll/evidence.rs", `${dir}/src/evidence.rs`);
+    const option = variant === "double" ? ".frame_latency(1)" : variant === "large" ? ".retain_large_damage(true)" : "";
+    instrument("main", [
+      ["mod probe;", "$& mod evidence;"],
+      ["probe::observe(AppSpec {", "evidence::observe(probe::observe(AppSpec {"],
+      ["    ).run();", `    ${option})).run();`],
+      ["let result = sampler.capture(all_paths, &ids);", 'let begin = Instant::now(); $& println!("collection {} {}",probe::us(begin),probe::us(Instant::now()));'],
+      ["fn toggle(&mut self) {", '$& println!("pause {} {}",probe::us(Instant::now()), !self.paused);'],
+    ]);
+    instrument("probe", [
+      ["fn us(", "pub fn us("],
+      ["if t >= 12_500_000 {", `if case() == "gesture" {
+          let changed = s.poll();
+          if changed { println!("update {t} {} {}",now.elapsed().as_micros(),s.order.len()); }
+          return changed;
+        }
+        if case() == "trace" { crate::evidence::poll(t); }
+        if t >= (if case() == "trace" { 19_000_000 } else { 12_500_000 }) {`],
+      ["if let Some(label)", 'println!("size {} {}",rt.viewport.0,rt.viewport.1); if let Some(label)'],
+    ]);
+    instrument("fps", [
+      ["viewport.set(offset);", '$& println!("offset {} {axis} {}",crate::probe::us(Instant::now()),offset[axis]);'],
+      ["queue.push_back((seq, viewport.get()));", '$& let [x,y]=viewport.get(); println!("position {seq} {x} {y}");'],
+      ["count(at, moved);", 'if moved { println!("movement {seq}"); } $&'],
+      ["published = Some(now);", '$& println!("publish {} {rate} {} {}",crate::probe::us(now),frames.len(),span.as_micros());'],
+    ]);
+  }
   const target = "aarch64-apple-darwin";
   const result = Bun.spawnSync(["cargo", "build", "--locked", "--release", "--target", target,
+    ...(variant ? ["--config", "profile.release.strip=false"] : []),
+    ...(variant === "damage" || variant === "large" ? ["--features", "rune/partial-damage"] : []),
     "--target-dir", resolve("target"), "--manifest-path", `${dir}/Cargo.toml`, "--bin", name],
     { stdout: "inherit", stderr: "inherit" });
   assert(result.success, "Scroll probe build failed");
