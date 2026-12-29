@@ -18,6 +18,8 @@ For example, a new history metric should have a defined unit and unavailable sta
 
 `window` already memoizes the overview separately from the table. When adding a visual input, verify the memo key changes when that input changes and that unrelated selection or typing doesn't rebuild charts unnecessarily. Test with invented data and Rune's runtime, then check native presentation. Don't introduce a second retained scene, a parallel event loop or a generic chart language.
 
+Enable `retained-paint` so Rune can reuse unchanged drawing commands during row hover. In the [fixed-work hover test](https://github.com/vectorian-rs/rtipp/issues/22#issuecomment-8169525311), frame CPU fell about 63% with the same 119 paints, at the cost of about 1 MB more headless footprint. This measures CPU work, not presentation FPS.
+
 ## WGSL, WebGPU, wgpu and Metal are different things
 
 | Term | Role here |
