@@ -118,8 +118,25 @@
     overflow-wrap: anywhere;
     min-height: 36px;
   }
-  summary {
-    cursor: pointer;
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+  }
+  th,
+  td {
+    text-align: right;
+    padding: 6px;
+    border-bottom: 1px solid #35455b;
+  }
+  th:first-child,
+  td:first-child {
+    text-align: left;
+  }
+  caption {
+    text-align: left;
+    color: #64e1ce;
+    margin: 14px 0 4px;
   }
   @media (max-width: 850px) {
     main {
@@ -134,7 +151,7 @@
   }
 </style>
 <h2>rtipp / Function explorer</h2>
-<p>Time Profiler + Metal · sampled CPU stacks and matched command buffers</p>
+<p id="intro">Time Profiler + Metal · sampled CPU stacks and matched command buffers</p>
 <nav><input id="q" type="search" placeholder="Find any function…" /></nav>
 <main>
   <section>
@@ -143,10 +160,8 @@
     ><button id="zoom">Zoom to sample</button><button id="prev">←</button><button id="next">→</button>
     <div id="chart"></div>
     <div id="bar"></div>
-    <small
-      >CPU blocks show 1 ms sample weights, not exact durations. GPU bars are measured intervals. Click any bar for
-      details. Zoom for short labels.</small
-    >
+    <small>CPU blocks show 1 ms sample weights, not exact durations. Click a block to keep its stack visible.</small>
+    <table id="timings"></table>
     <h3 id="count"></h3>
     <div id="hits"></div>
   </section>
@@ -174,6 +189,55 @@
     return clean.split("::").at(-1) || f;
   };
   const label = (t) => t;
+  const table = $("timings");
+  function row(values) {
+    const r = table.insertRow();
+    for (const value of values) r.insertCell().textContent = value;
+  }
+  if (data.hover) {
+    $("intro").textContent = data.mode + " paint · repeated row crossings · Time Profiler · headless CPU only";
+    $("range").hidden = true;
+    for (const [label, name] of [
+      ["Paint boxes", "paint_node_box"],
+      ["Emit text", "paint_leaf_text"],
+      ["Replay clean content", "keep_replay_clean"],
+      ["Copy siblings", "keep_copy_siblings"],
+      ["Save painted content", "keep_painted"],
+    ]) {
+      if (!C.some((r) => r[2].some((f) => f.includes(name)))) continue;
+      const button = document.createElement("button");
+      button.textContent = label;
+      button.onclick = () => jump(name);
+      document.querySelector("nav").append(button);
+    }
+    table.createCaption().textContent =
+      "Separate untraced runs · thread CPU in ms / 120 steps · median of six launches";
+    row(["Crossing rows", "Input", "Frame", "↳ Paint", "p95 frame¹"]);
+    for (const [mode, r] of Object.entries(data.hover))
+      row([mode, ...[r.input, r.frame, r.paint, r.p95].map((v) => v.median.toFixed(3))]);
+    table.after(
+      Object.assign(document.createElement("small"), {
+        textContent: "¹ Per step in ms. Paint is included in frame CPU. No GPU or presentation measurement.",
+      }),
+    );
+  } else {
+    table.createCaption().textContent = "Whole trace · measured intervals in µs · stages can overlap";
+    row(["Stage", "Count", "Median", "p95", "Total"]);
+    for (const stage of new Set(data.metal.map((r) => r.stage))) {
+      const times = data.metal
+        .filter((r) => r.stage === stage)
+        .map((r) => r.ns / 1000)
+        .sort((a, b) => a - b);
+      const n = times.length;
+      row([
+        stage,
+        n,
+        ((times[(n - 1) >> 1] + times[n >> 1]) / 2).toFixed(1),
+        times[Math.ceil(n * 0.95) - 1].toFixed(1),
+        times.reduce((a, b) => a + b, 0).toFixed(1),
+      ]);
+    }
+  }
   let esc = (f) => f.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
   function show() {
     let [t, id, F] = C[selected];
@@ -240,8 +304,8 @@
   function draw() {
     let k = $("range").selectedIndex,
       t = C[selected][0],
-      a = near ? t - 2e6 : k ? S[k - 1][0] - 34e6 : 0,
-      b = near ? t + 3e6 : k ? S[k - 1][0] + 5e6 : end;
+      a = near ? t - 1e6 : data.hover ? t - 20e6 : k ? S[k - 1][0] - 34e6 : 0,
+      b = near ? t + 3e6 : data.hover ? t + 20e6 : k ? S[k - 1][0] + 5e6 : end;
     let plot = $("chart");
     plot.replaceChildren();
     let y = 0;
@@ -301,28 +365,29 @@
       }
       y += 150;
     }
-    for (let [name, arr, col] of [
-      ["Metal · creation to commit", S, "#7ebeff"],
-      ...Array.from(new Set(G.map((r) => r.stage)), (stage) => [
-        "GPU · " + stage,
-        G.filter((r) => r.stage === stage).map((r) => [r.at, r.ns, r.buffer]),
-        "#63dac6",
-      ]),
-    ]) {
-      lane(name);
-      for (let r of arr) {
-        let [s, d] = r,
-          txt = (d / 1000).toFixed(1) + " µs",
-          desc = name + " · " + txt + " · buffer " + r.at(-1) + " · " + (s / 1e6).toFixed(5) + " ms";
-        block(s, d, 0, txt, col, desc, () => {
-          $("bar").textContent = desc;
-          $("title").textContent = name;
-          $("stamp").textContent = desc;
-          $("detail").textContent = "Hardware stage or host interval, not a sampled function stack.";
-        });
+    if (S.length)
+      for (let [name, arr, col] of [
+        ["Metal · creation to commit", S, "#7ebeff"],
+        ...Array.from(new Set(G.map((r) => r.stage)), (stage) => [
+          "GPU · " + stage,
+          G.filter((r) => r.stage === stage).map((r) => [r.at, r.ns, r.buffer]),
+          "#63dac6",
+        ]),
+      ]) {
+        lane(name);
+        for (let r of arr) {
+          let [s, d] = r,
+            txt = (d / 1000).toFixed(1) + " µs",
+            desc = name + " · " + txt + " · buffer " + r.at(-1) + " · " + (s / 1e6).toFixed(5) + " ms";
+          block(s, d, 0, txt, col, desc, () => {
+            $("bar").textContent = desc;
+            $("title").textContent = name;
+            $("stamp").textContent = desc;
+            $("detail").textContent = "Hardware stage or host interval, not a sampled function stack.";
+          });
+        }
+        y += 30;
       }
-      y += 30;
-    }
     plot.style.height = y + "px";
     $("zoom").textContent = near ? "Zoom out" : "Zoom to sample";
     $("bar").textContent = C[selected][2].at(-1) || "No stack recorded";
@@ -350,11 +415,14 @@
   $("full").onchange = show;
   $("prev").onclick = () => pick(Math.max(0, selected - 1));
   $("next").onclick = () => pick(Math.min(C.length - 1, selected + 1));
-  pick(
-    Math.max(
-      0,
-      C.findIndex((r) => r[2].some((f) => f.includes("rtipp_performance::sample::"))),
-    ),
-  );
-  search();
+  if (data.hover) jump(data.mode === "direct" ? "paint_leaf_text" : "keep_replay_clean");
+  if (selected == null) {
+    pick(
+      Math.max(
+        0,
+        C.findIndex((r) => r[2].some((f) => f.includes("rtipp_performance::sample::"))),
+      ),
+    );
+    search();
+  }
 </script>

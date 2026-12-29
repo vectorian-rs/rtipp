@@ -23,10 +23,10 @@ export function attribution(trace: Trace) {
     /rtipp_performance::sample::/,
     /rune_(text|font)::/,
     /rune_layout::/,
-    /rune_paint::/,
+    /rune_(?:runtime_)?paint::/,
     /Metal|IOGPU|rune_metal/,
     /rune_/,
-    /rtipp_performance::/,
+    /rtipp_(?:performance|hover\w*)::/,
   ];
   for (const { frames } of trace.cpu) {
     inc(self, frames.at(-1)!);

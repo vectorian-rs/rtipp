@@ -8,9 +8,9 @@ export type Trace = { cpu: Sample[]; metal: Interval[] };
 const schemas = ["metal-application-command-buffer-submissions", "time-profile", "metal-gpu-intervals"];
 
 // Xcode 26 interleaves definitions and references, including references across tables.
-export function parse(xml: string, pid: number, tables: string[]): Trace {
+export function parse(xml: string, pid: number, tables: string[], cpuOnly = false): Trace {
   const nodes = xml.split("<node xpath=").slice(1);
-  assert.equal(nodes.length, 3);
+  assert.equal(nodes.length, cpuOnly ? 1 : 3);
   const values = new Map<string, string>(),
     frames = new Map<string, string>(),
     stacks = new Map<string, string[]>();
@@ -64,6 +64,8 @@ export function parse(xml: string, pid: number, tables: string[]): Trace {
       frames: stacks.get(id(r, "backtrace")) ?? ["[missing stack]"],
     };
   });
+  assert(cpu.length && cpu.every((r) => Number.isSafeInteger(r.at)), "Incomplete native trace");
+  if (cpuOnly) return { cpu, metal: [] };
   const interval = (r: string, stage: string) => ({
     at: Number(value(r, "start-time")),
     ns: Number(value(r, "duration")),
@@ -77,16 +79,13 @@ export function parse(xml: string, pid: number, tables: string[]): Trace {
     .map((r) => interval(r, value(r, "gpu-channel-name")))
     .filter((r) => buffers.has(r.buffer));
   assert(
-    cpu.length &&
-      gpu.length &&
-      cpu.every((r) => Number.isSafeInteger(r.at)) &&
-      [...host, ...gpu].every((r) => Number.isSafeInteger(r.at) && r.ns > 0),
+    gpu.length && [...host, ...gpu].every((r) => Number.isSafeInteger(r.at) && r.ns > 0),
     "Incomplete native trace",
   );
   return { cpu, metal: [...host, ...gpu] };
 }
 
-export async function native(dir: string, pid: number, seconds: number) {
+export async function native(dir: string, pid: number, seconds: number, cpuProbe?: string) {
   const file = `${dir}/native.trace`,
     xml = `${dir}/lanes.xml`;
   const proc = Bun.spawn(
@@ -95,8 +94,7 @@ export async function native(dir: string, pid: number, seconds: number) {
       "xctrace",
       "record",
       "--template",
-      "Metal System Trace",
-      "--instrument",
+      ...(cpuProbe ? [] : ["Metal System Trace", "--instrument"]),
       "Time Profiler",
       "--attach",
       String(pid),
@@ -113,12 +111,13 @@ export async function native(dir: string, pid: number, seconds: number) {
   const toc = read(...cmd, "--toc");
   assert(toc);
   const tables = [...toc.matchAll(/<table [^>]*schema="([^"]+)"/g)].map((m) => m[1]);
-  const path = `/trace-toc/run[@number="1"]/data/table[${schemas.map((s) => `@schema="${s}"`).join(" or ")}]`;
+  const selected = cpuProbe ? [schemas[1]] : schemas;
+  const path = `/trace-toc/run[@number="1"]/data/table[${selected.map((s) => `@schema="${s}"`).join(" or ")}]`;
   try {
     assert(Bun.spawnSync([...cmd, "--xpath", path, "--output", xml], { stderr: "inherit" }).success);
-    const trace = parse(readFileSync(xml, "utf8"), pid, tables);
+    const trace = parse(readFileSync(xml, "utf8"), pid, tables, !!cpuProbe);
     assert(
-      trace.cpu.some((r) => r.frames.some((f) => f.includes("rtipp_performance::"))),
+      trace.cpu.some((r) => r.frames.some((f) => f.includes(cpuProbe ?? "rtipp_performance::"))),
       "Missing application symbols",
     );
     return trace;

@@ -27,6 +27,12 @@ const xml = `<node xpath='table[1]'><row><start-time id="1">10</start-time><dura
 <node xpath='table[2]'><row><sample-time id="6">9</sample-time><thread id="7" fmt="Main Thread 0x7 (rtipp, pid: 55)"/><process ref="3"/><thread-state id="8">Running</thread-state><weight id="9">1000000</weight><backtrace id="10"><frame id="11" name="free"/><frame id="12" name="rune_text::shape"/><frame ref="12"/></backtrace></row><row><process ref="99"/></row></node>
 <node xpath='table[3]'><row><start-time id="13">90</start-time><duration ref="2"/><gpu-channel-name id="14">Vertex</gpu-channel-name><gpu-state id="15">Active</gpu-state><process ref="3"/><metal-command-buffer-id ref="5"/></row></node>`;
 const trace = parse(xml, 55, tables);
+test("headless CPU trace requires explicit opt-in and does not invent Metal intervals", () => {
+  const cpu = xml.split("\n")[1].replace('<process ref="3"/>', '<process id="3"><pid id="4">55</pid></process>');
+  expect(parse(cpu, 55, tables, true)).toEqual({ cpu: trace.cpu, metal: [] });
+  expect(() => parse(cpu, 55, tables)).toThrow();
+  expect(() => parse(cpu, 56, tables, true)).toThrow();
+});
 test("resolve shared trace references, filter unrelated processes, count recursion once and require matched GPU work", () => {
   expect(trace.cpu[0].frames).toEqual(["rune_text::shape", "rune_text::shape", "free"]);
   const profile = attribution(trace);

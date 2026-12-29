@@ -2,9 +2,7 @@ import assert from "node:assert/strict";
 import { copyFileSync, mkdirSync, mkdtempSync } from "node:fs";
 import { diagnostic } from "../scroll/build";
 
-export function fixture(tooling: boolean) {
-  mkdirSync("target", {recursive: true});
-  const dir = mkdtempSync("target/interaction-");
+export function prepareInteraction(dir: string) {
   const {name, instrument} = diagnostic(dir, "fixture");
   copyFileSync("scripts/agent/interaction.rs", `${dir}/src/interaction.rs`);
   copyFileSync("scripts/scroll/work.rs", `${dir}/src/work.rs`);
@@ -30,6 +28,13 @@ export function fixture(tooling: boolean) {
     }`],
     ["item.hover(Color::srgb(p.hover))", 'if crate::interaction::NO_HOVER.load(std::sync::atomic::Ordering::Relaxed) { item } else { $& }'],
   ]);
+  return {name, instrument};
+}
+
+export function fixture(tooling: boolean) {
+  mkdirSync("target", {recursive: true});
+  const dir = mkdtempSync("target/interaction-");
+  const {name} = prepareInteraction(dir);
   const target = "aarch64-apple-darwin";
   const result = Bun.spawnSync(["cargo", "build", "--locked", "--manifest-path", `${dir}/Cargo.toml`, "--target-dir", "target", "--bin", name,
     ...(tooling ? ["--features", "rune/tooling"] : ["--release", "--target", target])],

@@ -31,6 +31,11 @@ description = "Measure idle resources then sample native wall stacks: [seconds p
 env = { MACOSX_DEPLOYMENT_TARGET = "15.0" }
 run = "bun scripts/profile/run.ts"
 
+[tasks."profile:hover"]
+description = "Compare direct and retained paint on invented rows, then sample each with Instruments"
+env = { MACOSX_DEPLOYMENT_TARGET = "15.0" }
+run = "bun scripts/profile/hover.ts"
+
 [tasks."profile:sampler"]
 description = "Compare sampler thread CPU and collect named full-capture stacks: [rounds, multiple of 6]"
 env = { MACOSX_DEPLOYMENT_TARGET = "15.0" }
