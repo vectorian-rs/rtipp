@@ -26,6 +26,19 @@ test("separate ordinary row mounts from refreshes and check each sampling mode",
   }
 });
 
+test("poll before redraw and a discarded draw still lead to one visible refresh", () => {
+  const live = trace("live").replace("update 5999600", "update 5995000").replace("present 30 6001000", "present 30 0");
+  const r = report(live, "live");
+  expect(r.refreshes).toBe(2);
+  expect(r.skipped).toBe(1);
+});
+
+test("repeated offsets lower movement rate but not presentation FPS", () => {
+  const r = report(trace("live").replace("draw 1 5516667 516", "draw 1 5516667 500"), "live");
+  expect(r.fps).toBe(60);
+  expect(r.movedPerSec).toBe(358 / 6);
+});
+
 test("count a missed 33 ms target even when the average stays high", () => {
   const r = report(trace("live").replace("present 1 5517667\n", ""), "live");
   expect(r.over33ms).toBe(1);

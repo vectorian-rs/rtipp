@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { copyFileSync, mkdirSync, mkdtempSync } from "node:fs";
-import { diagnostic } from "../scroll/build";
+import { diagnostic } from "../diagnostic";
 
 export function prepareInteraction(dir: string) {
   const {name, instrument} = diagnostic(dir, "fixture");

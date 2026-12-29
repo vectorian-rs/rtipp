@@ -26,7 +26,10 @@ pub fn poll(t: u64) {
 pub fn observe(app: App<State>) -> App<State> {
     app.on_window_pointer(|e| {
         if matches!(e.kind(), WindowPointerKind::Scroll) {
-            println!("input {}", us(e.at()));
+            match e.input_time() {
+                Some(t) => println!("input {} {}", us(e.at()), us(t)),
+                None => println!("input {}", us(e.at())),
+            }
         }
     })
     .on_frame_observation_when(FrameGate::new(true), |event| match event {

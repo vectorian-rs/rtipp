@@ -76,7 +76,8 @@ for (const [i, v] of order.entries()) {
     const summary = {
       variant: v,
       moves: data.moves.length,
-      fps: data.control?.movedPerSec ?? null,
+      fps: data.control?.fps ?? null,
+      movedPerSec: data.control?.movedPerSec ?? null,
       late: data.late.frames,
       acquireP95Us: data.timesUs.acquire?.p95 ?? null,
       imageP95Us: data.timesUs.image?.p95 ?? null,
@@ -104,8 +105,10 @@ if (mode === "compare") {
     const runs = results.filter((r) => r.variant === v);
     console.log(
       v,
-      "presented moves/s",
+      "presented FPS",
       spread(runs.map((r) => r.fps!)),
+      "moves/s",
+      spread(runs.map((r) => r.movedPerSec!)),
       "intervals ≥25 ms",
       spread(runs.map((r) => r.late)),
     );

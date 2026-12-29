@@ -57,7 +57,7 @@ Use the [checked app bundle](#checks). Record the revision, hardware and pass/fa
 
 - [ ] Switch CPU, Memory and Storage using keyboard and pointer. Check default sort, reselect, pins, selection, search and pause. GPU and System & Network must not act as table selectors. Check disk activity against controlled I/O and GPU at idle and under load; inaccessible readings must differ from zero.
 - [ ] Check the first CPU sort, Parent PID, Full path, narrow scrolling, Unpin and the Activity Monitor shortcut. Follow a selected process for three updates. In Tree, expand and collapse, sort siblings, pin a child, search and clear; verify no duplicates or selection jumps.
-- [ ] Check all palettes, focus, VoiceOver and maximum zoom. Verify GPU shared memory and Load alignment, including large values. Trends must not hide values or crowd out the table.
+- [ ] Check all palettes, focus and maximum zoom. Verify GPU shared memory and Load alignment, including large values. Trends must not hide values or crowd out the table.
 - [ ] Change cadence, pause, search and sort frozen data, resume after short and >120 s pauses, then sleep/wake and quit. Check fixed spacing, retained history, gaps and recovery against the [spec](SPEC.md).
 
 ## 0A — measure Rune before building the table
@@ -133,7 +133,7 @@ These are engineering goals, not physical limits or a release pass. Keep the ori
 | Hitches | No recurring presentation gaps >33 ms during ordinary interaction | Count gaps, p95 and worst interval during active motion, not between gestures. Compare UI thread CPU and work counts separately from presentation timing. |
 | FPS accuracy | Distinguish motion from inactivity without masking sustained low rates | Replay gesture pauses and slow frames; compare the native label to presentation timestamps and verify Last at rest. |
 | Unchanged window | No unnecessary rendering without interaction | Allow actual data changes and the transition to Last. Verify visible, paused and occluded traces settle; check energy and wakeups. |
-| Accessibility | Complete the acceptance workflow by keyboard and VoiceOver | Verify focus, search editing, tree disclosures, sorting, pause and selection across refreshes. Check zoom, all themes and reduced widths. A faster build cannot compensate for a regression. |
+| Accessibility | Complete the acceptance workflow by keyboard | Verify focus, search editing, tree disclosures, sorting, pause and selection across refreshes. Check zoom, all themes and reduced widths. A faster build cannot compensate for a regression. |
 | Stability | Bounded memory; no sustained growth after warm-up | Compare equal idle windows after 10 min, 1 h and 8 h with a stable workload. Investigate >5 MB retained growth or a continuing upward trend. Repeat after scroll/search/resize. Check heap, RSS and footprint separately before diagnosing a leak. |
 
 For steady-state CPU and memory, warm up 31.5 s, then measure 60 s without interaction per launch. Verify actual visibility and screen lock. `mise run bench` measures live idle only. For noisy comparisons alternate builds and measure CPU time per refresh as well as elapsed time.

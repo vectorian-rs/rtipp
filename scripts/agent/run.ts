@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { diagnostic } from "../scroll/build";
+import { diagnostic } from "../diagnostic";
 
 mkdirSync("target", { recursive: true });
 const dir = mkdtempSync("target/agent-");

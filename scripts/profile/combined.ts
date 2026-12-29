@@ -3,7 +3,7 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { power, read as command, spread } from "../usage";
 import { metadata, record } from "./record";
 import { resolve } from "node:path";
-import type { diagnostic } from "../scroll/build";
+import type { diagnostic } from "../diagnostic";
 type Copy = ReturnType<typeof diagnostic> & { dir: string };
 const read = (path: string) => readFileSync(path, "utf8");
 function build({ dir, instrument }: Copy, packed: boolean) {
