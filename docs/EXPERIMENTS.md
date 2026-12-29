@@ -21,7 +21,7 @@ Draft for selection, not a release claim. Target `8508986` (#19, retained paint 
 | 6 | CPU and disk counter map reuse | Medium | Thread µs / 850 identities | 42.92 | 43.28 | +0.37 | +0.9% | Overlap |
 | 7 | Kernel buffer reuse | Low | Thread µs / enumeration | 151.32 | 149.37 | −1.95 | −1.3% | Repeat reversed sign |
 | 8 | History ring buffer | Very low | Thread ns / update | 55.07 | 26.83 | −28.24 | −51.3% | Already in #19; negligible overall |
-| Σ | Selected changes together | Pending selection | Visible idle CPU, % of one core | — | — | — | — | New measured pair required |
+| Σ | 5D packed names + 3B row memo | Reject pair | Ticking refresh, thread CPU | 3.391 ms | 3.483 ms | +93 µs | +2.7% | Repeat +2.5%; no rows saved |
 
 [Sanitized measurement data](experiment-data.json) · medians and deltas calculated before rounding. Experiments 1 and 3 compare specific approaches, not every possible collection or incremental rendering strategy. These are exploratory probes, not validated native release snapshots. No new optimization selected.
 
@@ -88,6 +88,27 @@ Identical ranges 2.815–3.019 vs 2.537–2.788 ms. All-changed requested bytes 
 Independent rebuild and repeat: stable 113.61 µs → 133.86 / 102.11 / 135.70 / 95.57 µs (5A–D). Inline varied considerably; packed saved 15.9% and deferred sorting regressed 55.9% again. See `namesRepeat` for the same variant order and timing units.
 
 5A’s original +14.5% is a different 2,000-name construction/drop workload. 5B decodes repeatedly on sort (1,304 allocations, 433 reallocations). 5C shares the previous counter lookup and compares bytes, but grows each previous entry from 32 to 48 B. 5D decodes once into a capture-owned string; rows hold byte ranges. Stable ranges 113–120 vs 94–103 µs. About 20 µs saved, not milliseconds. Every consumer must keep the correct capture alive. A four-mode live pilot had no clear packed win; no five-way controlled live result, signed size or footprint comparison. Recheck before taking on that ownership change.
+
+## Combined replay: packed UTF-8 + row memoization
+
+**Reject this pair for the default CPU view.** Runtime is displayed to the second. Advancing time by three seconds invalidated every mounted row even when all other counters stayed flat. Ticking refreshes were slower in 15 of 16 launch pairs. Rust allocation calls (including reallocations) fell 17.4%, but requested bytes rose 26.9% and median launch p95 CPU rose 3.1% / 3.5%. Requested bytes are not retained memory. This comparison does not isolate packed names alone.
+
+| Work per refresh | Current ms | Combined ms | Δ | Repeat Δ | Row builds |
+|---|---:|---:|---:|---:|---:|
+| Frozen time, unchanged | 1.188 | 1.004 | −15.5% | −16.5% | 19 → 0 |
+| Frozen, PID 1 active | 0.874 | 0.694 | −20.7% | −22.8% | 19 → 1 |
+| Frozen, PID 850 active | 0.966 | 0.748 | −22.5% | −17.1% | 19 → 1 |
+| Runtime advances | 1.588 | 1.632 | +2.8% | +5.2% | 19 → 19 |
+| Runtime + rotating 10% active | 3.681 | 3.755 | +2.0% | +0.2% | 19 → 19 |
+| Same plus scroll | 4.960 | 5.085 | +2.5% | +3.4% | 26 → 26 |
+| **Three ticking scenarios** | **3.391** | **3.483** | **+2.7%** | **+2.5%** | **unchanged** |
+| All six equally weighted | 2.200 | 2.144 | −2.5% | −3.0% | 20.2 → 11 |
+
+`mise run profile:combined` · Two sets of eight balanced launch pairs on the same binaries. Median of launch means; 10 warmups then 20 measured transitions per case. Aggregates use measured totals per launch, not isolated deltas. First ticking range 3.360–3.533 → 3.448–3.632 ms; repeat 3.322–3.392 → 3.393–3.620 ms. The frozen cases exaggerate real reuse. Even PID 850 (probe label `offscreen`) sorts into view when active.
+
+850 invented records, actual process loop through publication, sorting, default Rune view and headless frame at 1160×740, 2×. Scroll steps 34 points. Checks names, CPU times, row counts, order and counter digests. Both arms include allocator and row counters, not per-field timers. Separate three-second wall stacks including warmup: `memo::` in 16/2,370 → 199/2,378 non-wait observations; `table::process` 140 → 165. Not CPU durations. See `combinedReplay` in the data file.
+
+One thread, synthetic clock and counters, no kernel reads, history insertion, native Metal, presentation or signed idle measurement. Another rtipp was running. Memo dependencies cover this fixed fixture only. No shipping change.
 
 ## Evidence required for each decision
 

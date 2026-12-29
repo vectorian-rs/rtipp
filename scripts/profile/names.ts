@@ -14,27 +14,9 @@ const root = mkdtempSync("target/names-");
 console.log(root);
 const bin = (mode: string, counters = false) => `${root}/${mode}${counters ? "-count" : ""}/probe`;
 
-function build(mode: typeof variants[number], counters: boolean) {
+function prepare(mode: typeof variants[number], counters = false) {
   const dir = `${root}/${mode}${counters ? "-count" : ""}`;
   const { name, instrument } = diagnostic(dir);
-  const manifest = `${dir}/Cargo.toml`;
-  writeFileSync(
-    manifest,
-    source(manifest).replace(/\[dependencies.rune\][\s\S]*?(?=\[dependencies.sysinfo\])/, "").replace(
-      "strip = true",
-      "strip = false",
-    ),
-  );
-  const ops = source("scripts/profile/operations.rs").split("pub struct Start")[0].replace(/^use rune::.*$/m, "")
-    .replace("use std::time::Instant;", "");
-  const cpu = source("scripts/profile/sampler.rs").split("fn main()")[0];
-  writeFileSync(
-    `${dir}/src/main.rs`,
-    cpu + (counters ? ops : "") + `
-fn counts() -> [u64;4] { ${counters ? "COUNTS.get()" : "[0;4]"} }
-fn main(){sample::replay(&std::env::args().nth(1).unwrap(),std::env::args().len()>2);}`,
-  );
-  instrument("main", [["use std::time::{Duration, Instant};", ""]]);
   instrument("sample", [
     ["pub struct Sampler {", "pub struct Sampler { pool: String,"],
     ["candidates: Candidates::new(),", "pool: String::new(), candidates: Candidates::new(),"],
@@ -152,6 +134,29 @@ fn main(){sample::replay(&std::env::args().nth(1).unwrap(),std::env::args().len(
       "display(row,_pool).to_lowercase()",
     );
   }
+  return { name, instrument, dir, search, display, compare };
+}
+
+function build(mode: typeof variants[number], counters: boolean) {
+  const { name, instrument, dir, search, display, compare } = prepare(mode, counters);
+  const manifest = `${dir}/Cargo.toml`;
+  writeFileSync(
+    manifest,
+    source(manifest).replace(/\[dependencies.rune\][\s\S]*?(?=\[dependencies.sysinfo\])/, "").replace(
+      "strip = true",
+      "strip = false",
+    ),
+  );
+  const ops = source("scripts/profile/operations.rs").split("pub struct Start")[0].replace(/^use rune::.*$/m, "")
+    .replace("use std::time::Instant;", "");
+  const cpu = source("scripts/profile/sampler.rs").split("fn main()")[0];
+  writeFileSync(
+    `${dir}/src/main.rs`,
+    cpu + (counters ? ops : "") + `
+fn counts() -> [u64;4] { ${counters ? "COUNTS.get()" : "[0;4]"} }
+fn main(){sample::replay(&std::env::args().nth(1).unwrap(),std::env::args().len()>2);}`,
+  );
+  instrument("main", [["use std::time::{Duration, Instant};", ""]]);
   appendFileSync(
     `${dir}/src/sample.rs`,
     `\n${search}
@@ -177,6 +182,11 @@ ${source("scripts/profile/names.rs")}`,
   writeFileSync(bin(mode, counters), readFileSync(`${target}/release/${name}`), { mode: 0o755 });
 }
 
+if (Bun.argv.includes("--combined")) {
+  const { combined } = await import("./combined");
+  await combined(root, prepare("string"), prepare("packed"));
+  process.exit(0);
+}
 for (const counters of [false, true]) for (const mode of variants) build(mode, counters);
 const start = power();
 const info = await Promise.all(variants.map((mode) => metadata(bin(mode), 3)));

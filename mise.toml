@@ -36,6 +36,10 @@ description = "Compare five name representations on synthetic rows; --live adds 
 env = { MACOSX_DEPLOYMENT_TARGET = "15.0" }
 run = "bun scripts/profile/names.ts"
 
+[tasks."profile:combined"]
+description = "Compare packed names and memoized rows together against the current sampler and Rune table"
+run = "bun scripts/profile/names.ts --combined"
+
 [tasks."profile:hover"]
 description = "Compare direct and retained paint on invented rows, then sample each with Instruments"
 env = { MACOSX_DEPLOYMENT_TARGET = "15.0" }
