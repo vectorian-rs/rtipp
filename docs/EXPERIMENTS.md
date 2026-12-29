@@ -9,10 +9,15 @@ Draft for selection, not a release claim. Target `8508986` (#19, retained paint 
 | # | Opportunity | Priority | Primary measurement | Control | Candidate | Δ | Δ % | Evidence / decision |
 |---|---|---|---|---:|---:|---:|---:|---|
 | 1 | Process collection: skip sizing call | Very high | Thread ms / capture | 7.830 | 9.512 | +1.682 | +21.5% | No win; noisy |
-| 2 | Text shaping reuse | High | Thread ms / stable refresh shaping | — | — | — | — | Stacks only; no isolated pair |
+| 2 | Rune tabular layout, changing values | High | Thread µs / 19 values | 19.990 | 3.160 | −16.830 | −84.2% | Stable values +155.4%; isolated only |
 | 3 | Table: version hash | High | Thread ms / identical refresh | 2.841 | 2.765 | −0.075 | −2.7% | Overlap; rows still rebuilt |
-| 4 | Metal rendering and submission | High | GPU µs / fragment interval | — | — | — | — | Historical pilot only |
+| 3B | Memoize mounted rows | High | Thread ms / identical refresh | 2.985 | 2.667 | −0.318 | −10.7% | All changed +8.4%; fixture only |
+| 4 | Metal rendering and submission | High | GPU µs / fragment interval | — | — | — | — | Native backing and presentation unverified |
 | 5 | Inline process names | Medium | Thread µs / 2,000 names | 77.71 | 88.95 | +11.24 | +14.5% | Slower in 15/16 pairs |
+| 5A | Inline, stable replay | Medium | Thread µs / 850 rows | 115.60 | 118.00 | +2.40 | +2.1% | Overlap |
+| 5B | Deferred bytes | Medium | Same | 115.60 | 104.27 | −11.33 | −9.8% | Sorting +56.5% |
+| 5C | Shared names | Medium | Same | 115.60 | 137.96 | +22.36 | +19.3% | Slower |
+| 5D | Packed string | Medium | Same | 115.60 | 95.18 | −20.42 | −17.7% | Best replay; live benefit unknown |
 | 6 | CPU and disk counter map reuse | Medium | Thread µs / 850 identities | 42.92 | 43.28 | +0.37 | +0.9% | Overlap |
 | 7 | Kernel buffer reuse | Low | Thread µs / enumeration | 151.32 | 149.37 | −1.95 | −1.3% | Repeat reversed sign |
 | 8 | History ring buffer | Very low | Thread ns / update | 55.07 | 26.83 | −28.24 | −51.3% | Already in #19; negligible overall |
@@ -24,13 +29,15 @@ Draft for selection, not a release claim. Target `8508986` (#19, retained paint 
 
 **1 · Process collection.** Size query then data read versus one fresh 1,024-record `KERN_PROC_ALL` buffer with the original sized read on error or invalid length. This is not buffer reuse (#7). Both paths keep disk, task, name and identity checks. One full capture including disposal per second, eight alternating pairs, one discarded warmup then two measured captures per arm. This stress cadence is not the shipping interval. Observed 751–754 processes. Ranges 2.77–16.62 vs 5.69–17.89 ms overlap substantially. Separate 10 s wall recordings: 66/92 vs 109/139 non-wait leaves in `__proc_info`, split between `disk_bytes` (40 vs 67) and `task_info` (26 vs 42). Removing a sizing call did not address those reads. A larger table and growth during enumeration still need fallback tests. Do not remove disk reads: the earlier no-disk control is not functionally equivalent.
 
+**1B · Can one read replace both?** The macOS SDK’s `sys/resource.h` `rusage_info_v2` reports disk bytes, resident size and CPU time, but lacks the thread count, long process name and BSD start-time pair used for identity checks. Conversely `sys/proc_info.h` `proc_taskallinfo` lacks the disk byte counters. Neither alone is an equivalent replacement. This rules out that shortcut, not every possible collection strategy.
+
 **2 · Text shaping.** Current mixed refresh: 3 of 5,510 running samples included `shape_single_run` (`layout_with_scratch → shape_analyzed_paragraph_with_recycled → emit_fast_ltr_run → shape_single_run`), versus 336 including `paint_leaf_text`. Painting cached glyphs is different from shaping. This does not isolate native font cost or establish a reuse win. Before adding a cache, compare repeated stable strings with changing values on the same native viewport; keep font, style, text, zoom, wrapping and accessibility correct.
 
-**3 · Table.** Six alternating launch pairs of the existing 700-row `current` and `version` probes in `scripts/agent/refresh.ts`, one warmup lap then median of five transitions per launch. Version hashes ordered `(pid, start)` to skip repeated key enumeration. Identical R0 ranges overlap (2.746–2.895 vs 2.667–2.939 ms). Key callbacks fell 700 → 0 but both still constructed 19 rows and 152 fields. One changed visible row (R3) cost **+4.6%**, offscreen-only (R4) **−3.0%**, scroll plus refresh (R9) **+0.8%**. Do not adopt version hashing as incremental rendering. True row reuse remains untested.
+**3 · Table.** Six alternating launch pairs of the existing 700-row `current` and `version` probes in `scripts/agent/refresh.ts`, one warmup lap then median of five transitions per launch. Version hashes ordered `(pid, start)` to skip repeated key enumeration. Identical R0 ranges overlap (2.746–2.895 vs 2.667–2.939 ms). Key callbacks fell 700 → 0 but both still constructed 19 rows and 152 fields. One changed visible row (R3) cost **+4.6%**, offscreen-only (R4) **−3.0%**, scroll plus refresh (R9) **+0.8%**. Do not adopt version hashing as incremental rendering. See the separate row and cell comparisons below.
 
 Separate 5 s mixed-workload Time Profiler recordings: `build_row → process` in 433/5,510 vs 341/5,326 running samples. Includes diagnostic `span → boundary → cpu` overhead. Both traces include resets; do not turn these counts into R0 timings. The runtime has no native display or GPU.
 
-**4 · Metal.** Historical native pilot: 76 matched buffers, median creation-to-commit 217.979 µs, vertex 67.354 µs, fragment 1,048.688 µs. 28/766 running samples included `IOGPUMetalCommandQueue`, e.g. `_submitCommandBuffers → IOGPUCommandQueueSubmitCommandBuffers → iokit_user_client_trap`. Not a retained-paint baseline. Need a supported Metal damage path and matched native submissions, GPU execution, actual presentation and visual checks; never add the three intervals as frame latency.
+**4 · Metal.** Historical native pilot: 76 matched buffers, median creation-to-commit 217.979 µs, vertex 67.354 µs, fragment 1,048.688 µs. 28/766 running samples included `IOGPUMetalCommandQueue`, e.g. `_submitCommandBuffers → IOGPUCommandQueueSubmitCommandBuffers → iokit_user_client_trap`. Not a retained-paint baseline. Pinned Rune’s `rune-host/src/window/surface.rs` describes fullscreen blit restoration on Metal. `app/options.rs` documents an 8 MiB Apple Silicon default backing cap. At 1160×740 and 2×, one four-byte texture is 13,734,400 B, above that cap. Compare control, `partial-damage` alone and, separately, `partial-damage` with `retain_large_damage(true)`. Verify actual backing use, memory, matched submissions, GPU execution, presentation and visual correctness. Never add the three intervals as frame latency.
 
 ## Isolated replays 5–8
 
@@ -47,6 +54,40 @@ Apple M1 Max, macOS 15.7.7, AC, Low Power Mode off, Rust 1.99.1, arm64 release `
 - **6:** 1,000 updates of 850 synthetic identities, one reused PID each time. Actual `usage` and `disk_rates`; asserted 849 valid CPU deltas after warmup. A fresh map versus two maps alternating clear/reserve/swap. Extra retained storage without demonstrated benefit. Disk reset and exit checks still required before shipping.
 - **7:** 12 live enumerations per launch, 752–754 processes; same size query and validation, fresh vs cleared/reserved typed buffer. Overlapping ranges and sign reversal. No row decoding in this scope.
 - **8:** One million simulated 3 s ticks after 500 warmups, ten cores, pending and displayed histories, checking the newest value. Old implementation adjusted to 121 points / 360 s versus #19's fixed slots. Includes expiry policy and transfer, not just allocation. At most tens of nanoseconds per scheduled tick here; keep bounded history for behavior, not a CPU target. See [earlier ring and gap checks](RENDERING.md).
+
+## Follow-up probes
+
+Exploratory thread CPU, not release gates. Other work was running on the Mac; discarded a run interrupted by compilation. Raw launch results in `experiment-data.json` → `followup`. Each control belongs to its own experiment.
+
+**2 · Rune text.** Compared `layout_rich` against `layout_live_tabular_into` with one slot per value. SystemMono 14/400, 2×, 19 five-character percentages, 10 warmup and 100 timed batches, eight balanced launches per arm. Stable: **1.072 → 2.739 µs** per batch; both shaped zero new layouts. Cycling 1,000 values: **19.990 → 3.160 µs**, 810 → 0 new layouts over 1,900 calls. The candidate used 1,900 tabular slots. This measures a partly cold ordinary layout cache versus an already verified digit template. Not a general cache win: normal text also warms up. Separate 3 s looping profiles were predominantly warm (`_platform_memcmp` 733/2,540 vs 326/2,527 non-wait leaves; `layout_live_tabular_into` 303/2,527). Neither path measures drawing, accessible updates or native font behavior. In the repeated R0 and R6 fixtures below the median new layout count was zero. Do not convert the table to live text based on this probe.
+
+**3B · Genuine incremental refresh.** 700 rows, six permutations of current / Rune `memo` per row / `memo` per cell. One warmup lap, median of five transitions per launch. Fixed default view, synthetic changes only. Row key uses PID; version includes position, start, name, status and fixture metrics. Cell variant still formats and clones the value for its version. Neither is a general invalidation scheme.
+
+| Transition | Current ms | Row ms | Cell ms | Row builds, current → row memo |
+|---|---:|---:|---:|---:|
+| Identical | 2.985 | 2.667 | 3.039 | 19 → 0 |
+| One visible | 1.795 | 1.524 | 1.870 | 19 → 1 |
+| Offscreen only | 0.940 | 0.616 | 0.893 | 19 → 0 |
+| All changed | 2.543 | 2.756 | 2.868 | 19 → 19 |
+| Scroll + refresh | 4.993 | 5.022 | 5.629 | 46 → 27 |
+
+Separate 3 s mixed wall profiles (current / rows / cells): `table::process` appeared in 155/2,367, 48/2,437 and 230/2,452 non-wait stacks; `paint_node_box` in 238, 321 and 268. Not per-transition CPU times.
+
+Identical ranges 2.815–3.019 vs 2.537–2.788 ms. All-changed requested bytes rose 20,400 → 104,796. Per-row instrumentation also disappears on hits. Recheck with realistic counter churn and without that instrumentation. A shipping version must invalidate selection, pins, columns, paths, tree state, styles, handlers and accessible descriptions too. No adoption yet.
+
+**5A–D · Matched process loop.** `mise run profile:names` builds isolated copies; `--live` adds a separate sampler stress check. Ten balanced launches per mode, 120 refreshes each after three warmups. Real row and counter code, invented task/disk records, replacement of old rows, and 19 owned display strings, not Rune drawing. Churn alternates ~5% PID reuse and ~5% same-identity renames. Includes malformed UTF-8, Unicode and long names; asserts decoded output, search, pair ordering and PID reuse. Synthetic records do not exercise truncated basename recovery. Separate allocator builds and separate 3 s stable wall samples.
+
+| Storage | Stable µs | Churn µs | Search µs | Sort µs | Stable alloc / realloc / free | Requested B | `process_rows` leaves / non-wait |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `String` | 115.60 | 121.14 | 132.12 | 223.80 | 871 / 43 / 871 | 216,434 | 792 / 2,499 |
+| 5A inline 22 | 118.00 | 123.06 | 142.09 | 226.46 | 107 / 43 / 107 | 208,805 | 717 / 2,510 |
+| 5B boxed bytes | 104.27 | 108.05 | 123.81 | 350.36 | 871 / 1 / 871 | 208,960 | 758 / 2,506 |
+| 5C `Arc<str>` | 137.96 | 144.31 | 154.95 | 252.37 | 107 / 43 / 107 | 218,776 | 1,005 / 2,521 |
+| 5D packed UTF-8 | 95.18 | 99.88 | 119.78 | 215.37 | 65 / 43 / 65 | 214,616 | 901 / 2,506 |
+
+Independent rebuild and repeat: stable 113.61 µs → 133.86 / 102.11 / 135.70 / 95.57 µs (5A–D). Inline varied considerably; packed saved 15.9% and deferred sorting regressed 55.9% again. See `namesRepeat` for the same variant order and timing units.
+
+5A’s original +14.5% is a different 2,000-name construction/drop workload. 5B decodes repeatedly on sort (1,304 allocations, 433 reallocations). 5C shares the previous counter lookup and compares bytes, but grows each previous entry from 32 to 48 B. 5D decodes once into a capture-owned string; rows hold byte ranges. Stable ranges 113–120 vs 94–103 µs. About 20 µs saved, not milliseconds. Every consumer must keep the correct capture alive. A four-mode live pilot had no clear packed win; no five-way controlled live result, signed size or footprint comparison. Recheck before taking on that ownership change.
 
 ## Evidence required for each decision
 
