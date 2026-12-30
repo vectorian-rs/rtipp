@@ -165,6 +165,8 @@ The runner checks power, lock, other builds, main display scale and maximum Hz a
 
 ### Investigating a low FPS label
 
+For a single-page review and agent JSON, run `mise run performance:view -- <numbered-run-directory>` after a scripted run. See the [evidence chain, worked example and tooling priorities](PERFORMANCE.md). The report distinguishes movement intervals, all presentations and scanout counters. Keep gestures separate.
+
 Use the same foreground conditions as `scroll`. The following tasks build **diagnostic copies only**. Keep the local `target/frames-*/` directory private: Instruments can record other system activity. Do not compare traced timings to untraced timings.
 
 | `mise run scroll:frames -- …` | Question |
