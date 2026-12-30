@@ -81,7 +81,7 @@ Use the existing TypeScript/Bun probes, static HTML and inline SVG. No profiler 
 | Paired recording analysis | How two independent recordings differ side by side | ✅ Implemented |
 | Frame interval and tail analysis | Which gaps average FPS hides | ✅ Implemented |
 | CPU/GPU correlation | Time from command buffer commit to first observed GPU activity | ✅ [Validated on M1 Max](#1-cpugpu-correlation) |
-| Critical-path analysis | Which dependencies delayed a presentation | 🟡 [Partial](#2-critical-path-analysis) |
+| Critical-path analysis | Which snapshot reached a presentation and what time remains unexplained | ✅ [Validated on M1 Max](#2-critical-path-analysis) |
 | Fixed-work benchmarking | Whether the same operations cost less | ✅ Implemented |
 | Allocation profiling | How many Rust allocations and requested bytes a scope produces | ✅ Implemented |
 | Allocation lifetime analysis | How long memory remains allocated and who releases it | ⚪ [Planned](#3-allocation-lifetime-analysis) |
@@ -94,7 +94,7 @@ Use the existing TypeScript/Bun probes, static HTML and inline SVG. No profiler 
 
 ## Agent plan
 
-Work on **one assigned gap per PR**. Step 1 passed. Step 2 can now use its results. Steps 3–7 are independent. If the required workload, permissions or hardware are unavailable, report the blocker to the PM and leave the status unchanged. This list is not an assignment.
+Work on **one assigned gap per PR**. Steps 1 and 2 passed. Steps 3–7 are independent. If the required workload, permissions or hardware are unavailable, report the blocker to the PM and leave the status unchanged. This list is not an assignment.
 
 1. State the question, control, expected signal and what would disprove it. Reproduce the symptom before adding a view. If the existing report answers the question, show the evidence and stop.
 2. Extend the nearest tool under [scripts/profile](../scripts/profile/) or [scripts/scroll](../scripts/scroll/). Keep collection diagnostic-only and replay offline. Preserve raw inputs and old recordings. Add an invented positive case and a missing or ambiguous case; missing evidence must stay unknown.
@@ -122,7 +122,15 @@ The diagnostic copy carries the capture start (µs) through publication and succ
 - Live: both refreshes linked. Capture start → presentation took 71.504 ms (#119) and 51.677 ms (#450), but the corresponding presentation intervals were only 16.667 and 16.666 ms. None of the four intervals ≥25 ms carried a new snapshot.
 - Paused: zero linked refreshes. The first run had no intervals ≥25 ms; the second had three. On #510 the interval was 29.166 ms, redraw 1.155 ms and Rune GPU duration 1.199 ms. Frames #507–509 were still outstanding at redraw start. Redraw end → presentation rose from 32.196 ms on #509 to 52.880 ms on #510. The trace does not establish why.
 
-**Overhead unresolved.** Seven of eight separate untraced launches lost focus, leaving one control and no candidate. Do not infer a performance change. Supersession and discard were checked with fixtures, not induced on hardware.
+**Marker overhead check.** Eight fresh untraced launches at 2×/120 Hz, in `A B B A B A A B` order. A was the diagnostic before the new markers (`5390bf0`), B included them (`7a0841d`). Both ran the same live script without Instruments. Medians and ranges across four launches per build:
+
+| Per-launch metric | A · without ID links | B · with ID links |
+|---|---:|---:|
+| Presentations/s | 107.00 (105.50–108.00) | 108.17 (106.50–109.50) |
+| Redraw p95, ms | 10.424 (10.064–10.890) | 9.671 (9.218–10.527) |
+| Presentation interval p99, ms | 25.000 (16.667–25.000) | 16.667 (16.667–16.667) |
+
+Both refreshes linked in every B run. No consistent slowdown was apparent; overlapping ranges do not establish zero cost or a speedup. This checks only the incremental markers, not total diagnostic overhead versus release. Excluded an earlier batch with seven focus losses and a restart interrupted by a competing build. WebKit selection checks confirmed the live #119 and paused #510 paths in both standalone and paired reports. Supersession and discard were checked with fixtures, not induced on hardware.
 
 **Pass:** on live and paused traces, follow one refresh and one unrelated late frame. A skipped capture must not inherit the next frame. Show only demonstrated dependencies; never sum nested or parallel stages.
 
