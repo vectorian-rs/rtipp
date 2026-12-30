@@ -1,5 +1,7 @@
 # rtipp
 
+[0.1.0 source release: measured baseline, known limits and 0.2.0 optimization plan](docs/BASELINE-0.1.0.md) · [Build and run](docs/BUILD.md)
+
 rtipp is a read-only process monitor for M-series Macs. Use it to find what's keeping the CPU busy, see which processes occupy the most RAM, and follow a process as its usage changes.
 
 Learning Rust GUI programming? [Follow a keystroke through Rune](#learn-rune-by-following-a-keystroke) to see how a text field updates a table.

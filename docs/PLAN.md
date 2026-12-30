@@ -2,6 +2,10 @@
 
 ## Assignments
 
+**0.1.0 is the baseline.** See the [release measurements, open checks and two 0.2.0 workstreams](BASELINE-0.1.0.md). Performance and file-layout optimizations belong to 0.2.0. No active worker assignments. The earlier assignments and checklists below are historical, not release signoff.
+
+### Archived assignments
+
 **[PR #19](https://github.com/vectorian-rs/rtipp/pull/19) · baseline `8508986`.** PM owns the separate [eight-experiment matrix](EXPERIMENTS.md) on `perf/experiment-matrix`. Run one comparison at a time; user selects the combined candidate. Coordinate timing with the PM: no concurrent builds or benchmarks during native measurements.
 
 1. [ ] **PM — baseline and integration.** On `perf/independent-sampling`, verify cadence, gaps and pause/resume. With no competing instances, capture visible 3 s snapshots and separate release CPU, RSS and footprint. Reject missing renders. Compare the candidate under matching conditions before accepting a change.
