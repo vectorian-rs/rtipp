@@ -1,0 +1,154 @@
+<style>
+  #scope {
+    max-width: 1450px;
+    margin: auto auto 32px;
+  }
+  #scope canvas {
+    width: 100%;
+    display: block;
+    cursor: crosshair;
+    touch-action: none;
+    background: #172338;
+    margin: 6px 0;
+  }
+  #scope input {
+    width: 110px;
+  }
+  #scope h3 {
+    margin: 12px 0 4px;
+  }
+  #scope summary {
+    cursor: pointer;
+    overflow-wrap: anywhere;
+  }
+  #scope pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  #scope .pair {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr));
+    gap: 16px;
+  }
+  #scope .pane {
+    overflow: auto;
+    max-height: 310px;
+  }
+  #scope button.on {
+    outline: 2px solid #73ead2;
+  }
+  #scope .warn {
+    color: #ffcb87;
+  }
+  #scope th {
+    position: sticky;
+    top: 0;
+    background: #182334;
+  }
+  #scope .rail {
+    width: 100%;
+    min-width: 100px;
+  }
+  #scope i {
+    display: block;
+    background: #70dbcb;
+    min-width: 2px;
+    height: 7px;
+  }
+  #scope #flame {
+    position: relative;
+    overflow: auto;
+    max-height: 310px;
+    background: #172338;
+  }
+  #flame button {
+    position: absolute;
+    height: 21px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    margin: 0;
+    padding: 1px 3px;
+    text-align: left;
+    color: #111927;
+    font-size: 12px;
+    border: 1px solid #172338;
+  }
+  #flame button:hover {
+    outline: 1px solid white;
+    z-index: 2;
+  }
+  #scope p {
+    margin: 5px 0;
+  }
+</style>
+<div id="scope">
+  <h2>rtipp / Refresh FlameScope</h2>
+  <p id="origin"></p>
+  <details>
+    <summary>Recording, clock alignment &amp; limits</summary>
+    <pre id="provenance"></pre>
+  </details>
+  <div id="motion">
+    <h3>Presentation interval ending in movement · click a bar or choose a frame</h3>
+    <canvas height="90" id="intervals" aria-label="Movement intervals by sequence"></canvas>
+    <small id="scale"></small>
+    <select id="frames" aria-label="Select movement frame"></select>
+    <div id="outliers"></div>
+    <div class="pair">
+      <div>
+        <div class="pane"><table id="groups"></table></div>
+        <h3>Adjacent movements · ms</h3>
+        <div class="pane"><table id="adjacent"></table></div>
+      </div>
+      <div>
+        <h3 id="sequence"></h3>
+        <div id="numbers"></div>
+        <div class="pane"><table id="path"></table></div>
+      </div>
+    </div>
+    <p>
+      Elapsed spans in ms relative to redraw start. Update → presented frame is inferred by timing. “Prior
+      capture?” is not an identity join. Unplaced stage totals may overlap; never add them. A zero probe total (0*)
+      cannot distinguish sub-µs work from an unobserved stage. — = unavailable. GPU duration has no start time.
+    </p>
+  </div>
+  <h3>Running CPU samples · drag across bins or enter a range</h3>
+  <select id="basis" aria-label="Heatmap alignment">
+    <option>Seconds · 10 ms bins</option>
+    <option>Capture starts · 1 ms bins</option>
+  </select>
+  <label
+    >Thread
+    <select id="thread">
+      <option value="">All</option>
+    </select></label
+  ><small id="heatinfo"></small>
+  <canvas id="heat" aria-label="CPU samples per time bin"></canvas>
+  <label>From ms <input type="number" id="startMs" step="any" /></label
+  ><label> to <input type="number" id="stopMs" step="any" /></label><button id="apply">Select</button
+  ><button id="whole">Whole trace</button>
+  <p id="scopeCount" role="status"></p>
+  <p>
+    Counts are samples, not calls or elapsed time. Small groups and short redraws are not representative. Empty
+    bins do not measure waits. Off-CPU time is unknown. Timing alone does not establish cause.
+  </p>
+  <div class="pair">
+    <div>
+      <h3>Scoped flame graph · width = samples</h3>
+      <small>Click a function to inspect a matching stack below. Root first.</small>
+      <div id="flame"></div>
+    </div>
+    <div>
+      <h3>
+        Functions ·
+        <select id="sort" aria-label="Rank by">
+          <option>Self</option>
+          <option>Inclusive</option>
+        </select>
+      </h3>
+      <div class="pane"><table id="rank"></table></div>
+      <small>Expand for immediate callers. Inclusive counts each symbol once per stack.</small>
+    </div>
+  </div>
+</div>

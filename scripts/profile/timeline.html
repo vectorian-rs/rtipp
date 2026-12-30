@@ -150,6 +150,7 @@
     }
   }
 </style>
+<!-- SCOPE -->
 <h2>rtipp / Function explorer</h2>
 <p id="intro">Time Profiler + Metal · sampled CPU stacks and matched command buffers</p>
 <nav><input id="q" type="search" placeholder="Find any function…" /></nav>
@@ -259,7 +260,9 @@
       .join("");
     $("detail").parentNode.scrollTop = 0;
   }
+  let scopeWindow;
   function pick(i) {
+    scopeWindow = null;
     selected = i;
     let k = S.findIndex(([t]) => Math.abs(t - C[i][0]) < 50e6);
     $("range").selectedIndex = k + 1;
@@ -306,6 +309,7 @@
       t = C[selected][0],
       a = near ? t - 1e6 : data.hover ? t - 20e6 : k ? S[k - 1][0] - 34e6 : 0,
       b = near ? t + 3e6 : data.hover ? t + 20e6 : k ? S[k - 1][0] + 5e6 : end;
+    if (scopeWindow) [a, b] = scopeWindow;
     let plot = $("chart");
     plot.replaceChildren();
     let y = 0;
@@ -397,6 +401,7 @@
     if (e.key == "Enter") jump($("q").value);
   };
   $("range").onchange = () => {
+    scopeWindow = null;
     near = false;
     let k = $("range").selectedIndex;
     if (k)
@@ -408,6 +413,7 @@
     draw();
   };
   $("zoom").onclick = () => {
+    scopeWindow = null;
     near = !near;
     show();
     draw();
@@ -415,6 +421,24 @@
   $("full").onchange = show;
   $("prev").onclick = () => pick(Math.max(0, selected - 1));
   $("next").onclick = () => pick(Math.min(C.length - 1, selected + 1));
+  function inspectWindow(start, stop) {
+    scopeWindow = [start, stop];
+    const i = C.findIndex(([t]) => t >= start && t < stop);
+    if (i >= 0) {
+      selected = i;
+      show();
+    } else {
+      $("title").textContent = "No CPU sample in this window";
+      $("stamp").textContent = $("detail").textContent = "";
+    }
+    draw();
+    $("bar").textContent = "Context only · all sampled threads and available Metal intervals";
+  }
+  if (!S.length && !data.hover) {
+    $("intro").textContent = "Time Profiler · CPU only · no Metal timeline";
+    $("range").hidden = true;
+    table.hidden = true;
+  }
   if (data.hover) jump(data.mode === "direct" ? "paint_leaf_text" : "keep_replay_clean");
   if (selected == null) {
     pick(

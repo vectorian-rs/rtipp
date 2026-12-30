@@ -22,6 +22,14 @@ description = "Record native diagnostic: baseline|candidate [seconds] [runs]"
 env = { MACOSX_DEPLOYMENT_TARGET = "15.0" }
 run = "bun scripts/profile/snapshot.ts"
 
+[tasks."performance:scope"]
+description = "Offline refresh FlameScope: run directory or CPU trace [second recording]"
+run = "bun scripts/profile/scope.ts"
+
+[tasks."performance:view"]
+description = "Build an offline evidence page and JSON: scroll:frames run directory [--idle]"
+run = "bun scripts/profile/view.ts"
+
 [tasks."performance:compare"]
 description = "Compare local baseline and candidate snapshots"
 run = "bun scripts/profile/compare.ts"
@@ -49,6 +57,14 @@ run = "bun scripts/profile/hover.ts"
 description = "Compare sampler thread CPU and collect named full-capture stacks: [rounds, multiple of 6]"
 env = { MACOSX_DEPLOYMENT_TARGET = "15.0" }
 run = "bun scripts/profile/sampler.ts"
+
+[tasks."bench:visible"]
+description = "Observe an existing signed app window: idle|paused [minutes] (set mode manually)"
+run = "bun scripts/bench.ts --attach"
+
+[tasks."check:lifecycle"]
+description = "Check live macOS worker delivery, process appearance/exit, pause, resume and shutdown"
+run = "cargo test --locked live_worker_lifecycle -- --ignored"
 
 [tasks.bench]
 description = "Measure three sequential idle runs (set BUILD_REVISION for the supplied release build)"
@@ -89,7 +105,7 @@ env = { MACOSX_DEPLOYMENT_TARGET = "15.0" }
 run = "bun scripts/scroll/run.ts"
 
 [tasks."scroll:frames"]
-description = "Inspect native frame evidence: gesture | script | trace | metal | compare [default|double|damage|large]"
+description = "Inspect native frame evidence: gesture | script | trace | trace-paused | metal | compare <double|damage|large>"
 env = { MACOSX_DEPLOYMENT_TARGET = "15.0" }
 run = "bun scripts/scroll/experiment.ts"
 

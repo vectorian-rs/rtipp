@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { diagnostic } from "../scroll/build";
+import { diagnostic } from "../diagnostic";
 import { power, read, spread } from "../usage";
 import { metadata, record } from "./record";
 

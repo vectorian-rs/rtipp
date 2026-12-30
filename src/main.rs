@@ -330,6 +330,50 @@ fn setup(s: &mut State, wake: rune::Waker) {
     });
 }
 
+#[test]
+#[ignore = "uses the live macOS process table and real sampler deadlines"]
+fn live_worker_lifecycle() {
+    let mut state = State::new();
+    let (wake, events) = mpsc::channel();
+    setup(&mut state, Arc::new(move || wake.send(()).unwrap()));
+    let receive = |state: &mut State| {
+        events.recv_timeout(Duration::from_secs(6)).unwrap();
+        assert!(state.poll() && state.error.is_none());
+        state.capture.as_ref().unwrap().at
+    };
+    let first = receive(&mut state);
+    let mut child = std::process::Command::new("/bin/sleep")
+        .arg("15")
+        .spawn()
+        .unwrap();
+    let second = receive(&mut state);
+    let present = |s: &State, pid| {
+        s.capture
+            .as_ref()
+            .unwrap()
+            .rows
+            .iter()
+            .any(|r| r.pid == pid)
+    };
+    let pid = child.id();
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert!(second > first && present(&state, pid));
+    state.toggle();
+    assert_eq!(
+        events.recv_timeout(Duration::from_secs(4)),
+        Err(mpsc::RecvTimeoutError::Timeout)
+    );
+    state.toggle();
+    assert!(receive(&mut state) > second && !present(&state, pid));
+    state.toggle();
+    drop(state);
+    assert_eq!(
+        events.recv_timeout(Duration::from_secs(1)),
+        Err(mpsc::RecvTimeoutError::Disconnected)
+    );
+}
+
 fn main() {
     let state = State::new();
     let (encoded, mut presented) = state.fps.frames();

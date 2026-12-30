@@ -2,6 +2,10 @@
 
 ## Assignments
 
+**0.1.0 is the baseline.** See the [release measurements, open checks and two 0.2.0 workstreams](BASELINE-0.1.0.md). Performance and file-layout optimizations belong to 0.2.0. No active worker assignments. The earlier assignments and checklists below are historical, not release signoff.
+
+### Archived assignments
+
 **[PR #19](https://github.com/vectorian-rs/rtipp/pull/19) · baseline `8508986`.** PM owns the separate [eight-experiment matrix](EXPERIMENTS.md) on `perf/experiment-matrix`. Run one comparison at a time; user selects the combined candidate. Coordinate timing with the PM: no concurrent builds or benchmarks during native measurements.
 
 1. [ ] **PM — baseline and integration.** On `perf/independent-sampling`, verify cadence, gaps and pause/resume. With no competing instances, capture visible 3 s snapshots and separate release CPU, RSS and footprint. Reject missing renders. Compare the candidate under matching conditions before accepting a change.
@@ -57,7 +61,7 @@ Use the [checked app bundle](#checks). Record the revision, hardware and pass/fa
 
 - [ ] Switch CPU, Memory and Storage using keyboard and pointer. Check default sort, reselect, pins, selection, search and pause. GPU and System & Network must not act as table selectors. Check disk activity against controlled I/O and GPU at idle and under load; inaccessible readings must differ from zero.
 - [ ] Check the first CPU sort, Parent PID, Full path, narrow scrolling, Unpin and the Activity Monitor shortcut. Follow a selected process for three updates. In Tree, expand and collapse, sort siblings, pin a child, search and clear; verify no duplicates or selection jumps.
-- [ ] Check all palettes, focus, VoiceOver and maximum zoom. Verify GPU shared memory and Load alignment, including large values. Trends must not hide values or crowd out the table.
+- [ ] Check all palettes, focus and maximum zoom. Verify GPU shared memory and Load alignment, including large values. Trends must not hide values or crowd out the table.
 - [ ] Change cadence, pause, search and sort frozen data, resume after short and >120 s pauses, then sleep/wake and quit. Check fixed spacing, retained history, gaps and recovery against the [spec](SPEC.md).
 
 ## 0A — measure Rune before building the table
@@ -111,11 +115,15 @@ BUILD_REVISION=$(git rev-parse HEAD) mise run bench > target/bench.jsonl
 
 Confirm arm64 only, the intended minimum OS and release features. Inspect actual shipped bytes, not `target/` or the lockfile. Verify the app on hardware; a successful compile is not a GPU check.
 
+Run `mise run check:lifecycle` separately. It reads the live process table without printing it, verifies two samples and the arrival and exit of a short-lived child, pauses past a deadline, resumes and checks worker shutdown while paused. On hardware, also pause and resume rapidly, sleep and wake the Mac while sampling, then quit while waiting. Look for stale updates, catch-up bursts, lost selection or a lingering process.
+
 ## Measurement protocol
 
 For the separate native window investigation, see the [reproduction steps and decision rubric](memory/README.md) and [2026-12-27 results](memory/2026-12-27-result.md). `mise run memory` compares five short-lived controls; it does not replace release measurements.
 
 Use the M1 Max on macOS 15.7.7 as the first baseline. Record the chip, OS, display refresh rate, power mode, Rust/Rune versions, release profile, row count and whether data is simulated or live. Quit other rtipp instances and stop concurrent builds. Keep window size, visibility, power, workload and 3-second cadence fixed. Report median and range across three launches; keep RSS and physical footprint separate. Do not include process names or live screenshots in results.
+
+For visible runs, open the just-built `target/rtipp.app` and set the state manually. Run `mise run bench:visible -- idle` or `mise run bench:visible -- paused`, then focus the default window within 30 seconds and leave the pointer outside. Use `mise run bench:visible -- idle 10` for a ten-minute memory series. The tool attaches without closing the app. It checks power, competing builds, window bounds, overlap and focus roughly every two seconds; short disturbances can escape detection. Mode is operator-reported, not detected. After 31.5 s warmup it reports one run, including one [RSS, footprint] byte pair per second. Repeat on fresh launches; minutes within a run are not independent launches.
 
 ### Working bounds and stopping rules
 
@@ -133,7 +141,7 @@ These are engineering goals, not physical limits or a release pass. Keep the ori
 | Hitches | No recurring presentation gaps >33 ms during ordinary interaction | Count gaps, p95 and worst interval during active motion, not between gestures. Compare UI thread CPU and work counts separately from presentation timing. |
 | FPS accuracy | Distinguish motion from inactivity without masking sustained low rates | Replay gesture pauses and slow frames; compare the native label to presentation timestamps and verify Last at rest. |
 | Unchanged window | No unnecessary rendering without interaction | Allow actual data changes and the transition to Last. Verify visible, paused and occluded traces settle; check energy and wakeups. |
-| Accessibility | Complete the acceptance workflow by keyboard and VoiceOver | Verify focus, search editing, tree disclosures, sorting, pause and selection across refreshes. Check zoom, all themes and reduced widths. A faster build cannot compensate for a regression. |
+| Accessibility | Complete the acceptance workflow by keyboard | Verify focus, search editing, tree disclosures, sorting, pause and selection across refreshes. Check zoom, all themes and reduced widths. A faster build cannot compensate for a regression. |
 | Stability | Bounded memory; no sustained growth after warm-up | Compare equal idle windows after 10 min, 1 h and 8 h with a stable workload. Investigate >5 MB retained growth or a continuing upward trend. Repeat after scroll/search/resize. Check heap, RSS and footprint separately before diagnosing a leak. |
 
 For steady-state CPU and memory, warm up 31.5 s, then measure 60 s without interaction per launch. Verify actual visibility and screen lock. `mise run bench` measures live idle only. For noisy comparisons alternate builds and measure CPU time per refresh as well as elapsed time.

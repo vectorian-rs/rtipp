@@ -31,6 +31,20 @@ test("motion bounds the window; stationary presentations count but discards do n
   expect(() => evidence(raw.replace("166000", "200000"), false)).toThrow("window mismatch");
 });
 
+test("discarded frames defer the refresh association, stationary presentations consume it", () => {
+  const r = evidence(raw + "\nupdate 12000 50 700\nupdate 96000 50 700", false);
+  expect(r.moves.filter((m) => m.refresh).map((m) => m.seq)).toEqual([2]);
+});
+
+test("separate time between draws from input dispatch and redraw work", () => {
+  const r = evidence(raw + "\ninput 5000 2000\ninput 13000", false);
+  expect(r.moves[0].betweenDraws).toBe(5900);
+  expect(r.moves[0].inputToDispatch).toBe(3000);
+  expect(r.moves[0].dispatchToRedraw).toBe(1800);
+  expect(r.moves[1].inputToDispatch).toBeNull();
+  expect(r.moves[2].dispatchToRedraw).toBeNull();
+});
+
 test("only samples within the aligned redraw on the anchor thread count", () => {
   const markers = [-100000, 500000].flatMap((t) =>
     Array.from(

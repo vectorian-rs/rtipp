@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { copyFileSync, mkdirSync, mkdtempSync } from "node:fs";
-import { diagnostic } from "../scroll/build";
+import { diagnostic } from "../diagnostic";
 import { power, spread } from "../usage";
 import { metadata, record } from "./record";
 

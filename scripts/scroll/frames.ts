@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import type { Sample } from "../profile/native";
 import { attribution } from "../profile/snapshot";
-import { report } from "./report";
+import { refreshTracker, report } from "./report";
 import { spread } from "../usage";
 
 // Both clocks are monotonic, but Instruments starts later than the app. Bracket motion
@@ -28,7 +28,7 @@ function stats(values: number[]) {
   return { n: values.length, median, p95: values[Math.ceil(values.length * .95) - 1], max };
 }
 
-export function evidence(raw: string, scripted: boolean, cpu?: Sample[]) {
+export function evidence(raw: string, scripted: boolean, cpu?: Sample[], paused = false) {
   const lines = raw.trim().split("\n");
   const records = (tag: string) => lines.filter((l) => l.startsWith(tag + " ")).map((l) => l.split(" ").slice(1));
   const numbers = (tag: string) =>
@@ -40,7 +40,7 @@ export function evidence(raw: string, scripted: boolean, cpu?: Sample[]) {
   const bySeq = (tag: string) => new Map(numbers(tag).map(([seq, ...rest]) => [seq, rest]));
   const positions = bySeq("position"), draws = bySeq("draw"), images = bySeq("image"), gpu = bySeq("gpu");
   const inputs = numbers("input"),
-    updates = numbers("update"),
+    refreshed = refreshTracker(numbers("update").map(([t]) => t)),
     focus = numbers("focus"),
     periods = bySeq("period");
   const stage = new Map<string, number>();
@@ -52,13 +52,18 @@ export function evidence(raw: string, scripted: boolean, cpu?: Sample[]) {
   const inside = (t: number) => !scripted || (t >= 5_500_000 && t < 11_500_000);
   const sizes = [...new Set(records("size").map((r) => r.join("x")))];
   const control = scripted
-    ? report(lines.filter((l) => /^(focus|capture|update|draw|present|label) /.test(l)).join("\n"), "live")
+    ? report(lines.filter((l) => /^(focus|capture|update|draw|present|label) /.test(l)).join("\n"), paused ? "paused" : "live")
     : null;
   if (scripted) {
+    const pauses = records("pause");
+    if (paused) {
+      assert(pauses.length === 1 && +pauses[0][0] < 5_500_000 && pauses[0][1] === "true", "Expected pause before motion");
+    } else assert(!pauses.length, "Unexpected pause during live run");
     assert.deepEqual(sizes, ["1160x740"], "Unexpected viewport");
     assert(!inputs.length, "Manual input during scripted motion");
   }
   let previous: number[] | undefined, previousAt = 0, movedAt = 0, discarded = 0, stationary = 0;
+  let previousEnd = 0;
   const collections = numbers("collection");
   const moves = [];
   const presentations: number[] = [];
@@ -71,6 +76,7 @@ export function evidence(raw: string, scripted: boolean, cpu?: Sample[]) {
       continue;
     }
     assert(at > previousAt, "Non-increasing presentation time");
+    const refresh = refreshed(draw[0]);
     presentations.push(at);
     const moved = !!previous && previous.some((v, i) => v !== position[i]);
     assert.equal(counted.has(seq), moved, `Viewport/counter mismatch ${seq}`);
@@ -78,12 +84,17 @@ export function evidence(raw: string, scripted: boolean, cpu?: Sample[]) {
       movementTimes.push(at);
       const [end, , rows, redraw, runtime, commit, layout, text, paint, atlas, acquire] = draw;
       if (inside(at)) {
+        const start = end - redraw;
+        const first = inputs.find(([t]) => t > previousEnd && t <= start);
         moves.push({
           seq,
           at,
           interval: at - previousAt,
           movementGap: movedAt ? at - movedAt : null,
           end,
+          betweenDraws: start - previousEnd,
+          dispatchToRedraw: first ? start - first[0] : null,
+          inputToDispatch: first?.[1] > 0 && first[1] <= first[0] ? first[0] - first[1] : null,
           rows,
           redraw,
           runtime,
@@ -101,7 +112,7 @@ export function evidence(raw: string, scripted: boolean, cpu?: Sample[]) {
           hardwarePeriod: periods.get(seq)?.[0] || null,
           effectivePeriod: periods.get(seq)?.[1] || null,
           inputCount: inputs.filter(([t]) => t > movedAt && t <= at).length,
-          refresh: updates.some(([t]) => t >= end - redraw && t <= end),
+          refresh,
           collecting: collections.some(([a, b]) => a < end && b > end - redraw),
           focused: focus.findLast(([t]) => t <= end)?.[1] ?? null,
         });
@@ -110,6 +121,7 @@ export function evidence(raw: string, scripted: boolean, cpu?: Sample[]) {
     } else if (inside(at)) stationary++;
     previous = position;
     previousAt = at;
+    previousEnd = draw[0];
   }
   assert(moves.length >= 5, "Not enough presented movement; scroll in the process table");
   const stages = [

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { copyFileSync, mkdirSync, mkdtempSync } from "node:fs";
 import { resolve } from "node:path";
-import { diagnostic } from "../scroll/build";
+import { diagnostic } from "../diagnostic";
 
 export function build() {
   mkdirSync("target/profile", { recursive: true });

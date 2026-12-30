@@ -5,6 +5,16 @@ const from = 5_500_000, to = 11_500_000;
 const inside = (us: number) => us >= from && us < to;
 const stages = ["draw", "runtime", "commit", "layout", "text", "paint", "atlas", "acquire"];
 
+// Poll can finish before Redraw begins. Match updates to the next displayed draw, not a discard.
+export function refreshTracker(updates: number[]) {
+  let previousEnd = 0;
+  return (end: number) => {
+    const refreshed = updates.some(t => previousEnd < t && t <= end);
+    previousEnd = end;
+    return refreshed;
+  };
+}
+
 export function report(trace: string, mode: string) {
   const draws = new Map<number, number[]>();
   const frames: number[][] = [], intervals: number[] = [], updates: number[] = [];
@@ -68,9 +78,9 @@ export function report(trace: string, mode: string) {
   }
   const stagesMs = (rows: number[][]) => Object.fromEntries(stages.map((name, i) =>
     [name, stats(rows.map(f => f[i + 4] / 1000))]));
-  const refresh = (f: number[]) => updateTimes.some(t => t >= f[1] - f[4] && t <= f[1]);
-  const mounts = frames.filter(f => f[3] > 0 && !refresh(f));
-  const refreshes = frames.filter(refresh);
+  const refreshed = refreshTracker(updateTimes);
+  const refreshes = frames.filter(f => refreshed(f[1]));
+  const mounts = frames.filter(f => f[3] > 0 && !refreshes.includes(f));
   assert(mounts.length, "No virtual rows mounted");
   return { mode, fps: frames.length / 6, movedPerSec: moved / 6, skipped, intervalsMs: stats(intervals),
     drawEndToPresentMs: stats(drawToPresent), updatesUs: updates,

@@ -60,7 +60,7 @@ One binary, one window, one owner of each kind of state. These are file responsi
 ```text
 src/main.rs           Rune startup, UI state, worker lifetime and sample delivery
 src/fps.rs            presented frame intervals and last measured rate
-src/history.rs        timestamped system points, expiry and capacity limits
+src/history.rs        121 reusable sample slots, timestamps and gaps
 src/sample.rs         native readings, timing and warm-up
 src/sample/gpu.rs     system GPU readings
 src/sample/registry.rs shared IOKit and CoreFoundation property access
