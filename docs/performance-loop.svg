@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="1390" viewBox="0 0 960 1390" role="img" aria-labelledby="title desc">
+  <title id="title">rtipp · From a code change to a performance decision</title>
+  <desc id="desc">Compile both versions, replay matched work, collect CPU, memory, frame, GPU and event evidence. Align clocks and frame IDs within each run. Compare results and inspect the differences. The dashboard numbers are invented. Verify a win before merging, revise a regression or repeat an inconclusive test. Use the result to form the next hypothesis.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path fill="#53d8c0" d="M0 0 10 5 0 10Z"/></marker>
+    <style>
+      text{font:18px -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;fill:#d7e3ef}
+      .title{font-size:30px;font-weight:700;fill:white}.step{font-size:21px;font-weight:600;fill:white}
+      .label{font-size:15px;font-weight:700;letter-spacing:1.6px;fill:#72e6ce}.key{font-weight:600;fill:#a8cdfb}
+      .box{fill:#15273d;stroke:#354c65}.flow{fill:none;stroke:#53d8c0;stroke-width:2.5;marker-end:url(#arrow)}
+      .gain{fill:#72e6ce}.cost{fill:#ffc477}
+    </style>
+  </defs>
+  <rect width="960" height="1390" rx="18" fill="#0a1525"/>
+  <text x="80" y="46" class="title">Did the change help?</text>
+  <text x="912" y="44" text-anchor="end" class="label">RTIPP / PERFORMANCE LOOP</text>
+  <g class="box">
+    <rect x="80" y="74" width="832" height="52" rx="10"/>
+    <rect x="80" y="155" width="832" height="52" rx="10"/>
+    <rect x="80" y="236" width="832" height="222" rx="10"/>
+    <rect x="80" y="487" width="832" height="52" rx="10"/>
+    <rect x="80" y="568" width="832" height="222" rx="10"/>
+    <rect x="80" y="819" width="832" height="260" rx="10"/>
+    <rect x="80" y="1108" width="832" height="168" rx="10"/>
+    <rect x="80" y="1305" width="832" height="52" rx="10"/>
+  </g>
+  <path class="flow" d="M80 1331H34V100H78"/>
+  <path class="flow" d="M496 126v26"/><path class="flow" d="M496 207v26"/>
+  <path class="flow" d="M496 458v26"/><path class="flow" d="M496 539v26"/>
+  <path class="flow" d="M496 790v26"/><path class="flow" d="M496 1079v26"/>
+  <path class="flow" d="M496 1276v26"/>
+  <g text-anchor="middle">
+    <text class="step" x="496" y="107">Agent writes code to test one hypothesis</text>
+    <text class="step" x="496" y="188">Compile baseline and candidate</text>
+    <text class="step" x="496" y="520">Align timestamps and match frame IDs within each run</text>
+    <text class="step" x="496" y="1338">Form the next hypothesis</text>
+  </g>
+  <text x="110" y="273" class="step">Run identical workloads on both versions</text>
+  <g transform="translate(110 311)">
+    <text class="key">CPU profiling</text><text x="292">Stack sampling, flame graphs</text>
+    <text class="key" y="31">Memory profiling</text><text x="292" y="31">RSS, physical footprint, allocations</text>
+    <text class="key" y="62">Frame profiling</text><text x="292" y="62">Redraw, layout, paint, FPS</text>
+    <text class="key" y="93">GPU profiling</text><text x="292" y="93">Metal execution, queueing, presentation</text>
+    <text class="key" y="124">Event tracing</text><text x="292" y="124">Refreshes, input, row updates</text>
+  </g>
+  <text x="110" y="605" class="step">Aggregate and compare measurements</text>
+  <g transform="translate(110 643)">
+    <text class="key">Differential flame graphs</text><text x="292">What became more expensive?</text>
+    <text class="key" y="31">FlameScope heatmaps</text><text x="292" y="31">When did it happen?</text>
+    <text class="key" y="62">Frame timelines</text><text x="292" y="62">Where did we lose time?</text>
+    <text class="key" y="93">Latency distributions</text><text x="292" y="93">Did the worst cases improve?</text>
+    <text class="key" y="124">Resource deltas</text><text x="292" y="124">What did the improvement cost?</text>
+  </g>
+  <text x="110" y="855" class="step">Performance dashboard</text>
+  <text x="880" y="854" text-anchor="end" class="label">MOCKUP · ILLUSTRATIVE NUMBERS ONLY</text>
+  <path stroke="#435b74" d="M110 907H882"/>
+  <g transform="translate(110 894)">
+    <text class="key">Metric</text>
+    <g text-anchor="end"><text class="key" x="336">Baseline</text><text class="key" x="512">Candidate</text><text class="key" x="652">Change</text></g>
+    <text y="40">CPU</text><text y="71">Memory (RSS)</text><text y="102">Frame interval p99</text><text y="133">GPU time</text><text y="164">Hitches</text>
+    <g text-anchor="end">
+      <text x="336" y="40">0.40%</text><text x="512" y="40">0.30%</text><text class="gain" x="652" y="40">−25%</text>
+      <text x="336" y="71">90 MB</text><text x="512" y="71">95 MB</text><text class="cost" x="652" y="71">+6%</text>
+      <text x="336" y="102">24 ms</text><text x="512" y="102">16 ms</text><text class="gain" x="652" y="102">−33%</text>
+      <text x="336" y="133">1.2 ms</text><text x="512" y="133">0.9 ms</text><text class="gain" x="652" y="133">−25%</text>
+      <text x="336" y="164">12</text><text x="512" y="164">3</text><text class="gain" x="652" y="164">−75%</text>
+    </g>
+    <text class="gain" x="686" y="40">Better</text><text class="cost" x="686" y="71">Worse</text><text class="gain" x="686" y="102">Better</text><text class="gain" x="686" y="133">Better</text><text class="gain" x="686" y="164">Better</text>
+  </g>
+  <text x="110" y="1144" class="step">Understand the difference and check trade-offs</text>
+  <g transform="translate(110 1183)">
+    <text class="gain">Improvement</text><text x="292">Verify correctness and resource budgets → Merge</text>
+    <text class="cost" y="33">Regression</text><text x="292" y="33">Reject or revise the change</text>
+    <text class="key" y="66">Inconclusive</text><text x="292" y="66">Repeat matched measurements</text>
+  </g>
+</svg>
