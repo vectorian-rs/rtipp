@@ -15,6 +15,7 @@ function markers(raw: string, run: Run) {
   const updates = rows("update"),
     adoptions = rows("adopt"),
     published = new Map(rows("snapshot").map(([id, t]) => [id, t]));
+  assert(published.size === rows("snapshot").length, "Duplicate snapshot publication");
   const firstRows = new Map(rows("first_row").map(([seq, t]) => [seq, t]));
   const reorders = rows("reorder");
   const phases = new Map<number, Span[]>();
@@ -44,32 +45,45 @@ function markers(raw: string, run: Run) {
       ...(phases.get(m.seq) ?? []).filter(([, a, b]) => a >= start && b <= m.end),
       ["Presented", m.at, m.at],
     ];
-    for (const [t, elapsed] of updates.filter(([t]) => t > previous && t <= m.end)) {
-      spans.push(["Poll", t, t + elapsed]);
-      const adoption = adoptions.find(([, start, stop]) => start >= t && stop <= t + elapsed + 1);
-      if (adoption) {
-        const [id, start, stop] = adoption;
-        const capture = run.collections.find(([a]) => a === id),
-          pub = published.get(id);
-        assert(capture && capture[1] <= start && start <= stop, "Invalid capture → adoption marker");
-        if (pub !== undefined) assert(pub >= capture[1] && pub <= start, "Invalid snapshot publish time");
-        spans.push(["Capture", id, capture[1]]);
-        if (pub !== undefined) spans.push(["Published", pub, pub]);
-        spans.push(["Adoption", start, stop]);
-        for (const [a, b] of reorders) if (a >= start && b <= stop) spans.push(["Reorder", a, b]);
-      } else {
-        const prior = run.collections.findLast(([, b]) => b <= t);
-        if (prior) spans.push(["Prior capture?", prior[0], prior[1]]);
+    for (const [seq, at] of m.outstanding) spans.push(["Earlier #" + seq + " presented", at, at]);
+    const polls = updates.filter(([t]) => t > previous && t <= m.end);
+    for (const [t, elapsed] of polls) spans.push(["Poll", t, t + elapsed]);
+    const matched = adoptions.filter(([id, a, b]) => run.linked ? id === m.snapshot :
+      polls.some(([t, elapsed]) => a >= t && b <= t + elapsed + 1));
+    let pathUs: number | null = null;
+    if (m.snapshot !== null) assert(matched.length === 1, "Missing or ambiguous adoption");
+    for (const [id, a, b] of matched) {
+      const captures = run.collections.filter(([t]) => t === id), pub = published.get(id);
+      assert(captures.length === 1 && id <= captures[0][1] && captures[0][1] <= a && a <= b, "Invalid capture → adoption marker");
+      spans.push(["Capture", id, captures[0][1]], ["Adoption", a, b]);
+      if (pub !== undefined) {
+        assert(pub >= captures[0][1] && pub <= a, "Invalid snapshot publish time");
+        spans.push(["Published", pub, pub]);
+      }
+      for (const [t, u] of reorders) if (t >= a && u <= b) spans.push(["Reorder", t, u]);
+      if (m.snapshot !== null) {
+        assert(pub !== undefined && b <= m.end, "Incomplete snapshot path");
+        spans.push(["Until adoption · unknown", pub, a]);
+        const submits = spans.filter(([name]) => name === "Submit");
+        if (submits.length === 1) {
+          assert(b <= submits[0][1] && submits[0][2] <= m.at, "Invalid submission order");
+          pathUs = m.at - id;
+        }
       }
     }
+    if (!run.linked && !matched.length) for (const [t] of polls) {
+      const prior = run.collections.findLast(([, b]) => b <= t);
+      if (prior) spans.push(["Prior capture?", prior[0], prior[1]]);
+    }
+    if (m.at > m.end) spans.push(["After redraw · unknown", m.end, m.at]);
     const row = firstRows.get(m.seq);
     if (row !== undefined) spans.push(["First row build", row, row]);
     const captures = spans.filter(([name]) => name === "Capture" || name === "Prior capture?");
     const refreshUs =
-      captures.length === 1 && spans.filter(([name]) => name === "Poll").length === 1
+      !run.linked && captures.length === 1 && polls.length === 1
         ? m.at - captures[0][1]
         : null;
-    return { ...m, refreshUs, spans: spans.sort((a, b) => a[1] - b[1]) };
+    return { ...m, pathUs, refreshUs, spans: spans.sort((a, b) => a[1] - b[1]) };
   });
 }
 
@@ -101,6 +115,8 @@ export function prepare(trace: Trace, raw?: string, paused = false) {
     scope: {
       clock,
       uncertaintyUs,
+      skipped: run?.skipped ?? [],
+      linked: run?.linked ?? false,
       moves: run ? markers(raw!, run) : [],
       collections: run?.collections.filter(([a]) => a >= 5_500_000 && a < 11_500_000) ?? [],
     },

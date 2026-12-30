@@ -113,7 +113,11 @@ Across the **whole recording**, the gap median was 0.767 ms, p95 1.307 ms and ma
 
 ### 2. Critical-path analysis
 
-Use the validated clocks from 1. Follow a capture through publication, UI adoption, redraw, submission and presentation in `frames.ts` and the timeline. Use capture and frame IDs, not nearest timestamps. Show skipped snapshots, outstanding earlier work and unobserved spans.
+Record `mise run scroll:frames -- trace` and `mise run scroll:frames -- trace-paused` on AC. Open both with `mise run performance:scope -- <live-directory> <paused-directory>`. Select a **Snapshot → #frame** button in the live pane and an unrelated late movement in the paused pane. Inspect the path and neighboring frames, then use **Full frame context** for sampled stacks. Compare within each recording’s clock, not across absolute timestamps.
+
+The diagnostic copy carries the capture start (µs) through publication and successful UI adoption to the first Rune Submit end. `submitted <seq> <id>` links that snapshot to the redraw and presentation by frame sequence. `skip <id>` records a superseded reading or adoption. Discarded and stationary frames do not pass their links to later movements. The displayed duration runs from capture **start** to presentation and requires a complete Submit span. Legacy logs retain timing associations only. Earlier presentations outstanding at redraw start are context, not proven blockers. Neither the post-redraw gap nor the aligned Metal timeline identifies which GPU work delayed a frame.
+
+**Pending native verification.** The offline fixtures cover ID joins, supersession, discard, incomplete spans and paused motion. Previous recordings lack the submission link.
 
 **Pass:** on live and paused traces, follow one refresh and one unrelated late frame. A skipped capture must not inherit the next frame. Show only demonstrated dependencies; never sum nested or parallel stages.
 

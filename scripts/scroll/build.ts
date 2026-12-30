@@ -35,10 +35,10 @@ export function prepareProbe(dir: string, variant?: Variant) {
       ["let result = sampler.capture(all_paths, &ids);", 'let begin = Instant::now(); id_us = probe::us(begin); $& println!("collection {} {}",probe::us(begin),probe::us(Instant::now()));'],
       ['    reading: Option<Reading>,', '$&\n    snapshot_id: u64,'],
       ['let (reading, paths) = match command', 'let mut id_us = 0; $&'],
-      ['slot.publish((generation, result), sampler.last);', '$& slot.snapshot_id = id_us;'],
+      ['slot.publish((generation, result), sampler.last);', 'if slot.reading.is_some() { println!("skip {}", slot.snapshot_id); } $& slot.snapshot_id = id_us;'],
       ['drop(slot);\n            wake();', 'let published = Instant::now(); $& if id_us != 0 { println!("snapshot {id_us} {}",probe::us(published)); }'],
       ['let reading = slot.reading.take();', '$& let snapshot_id = slot.snapshot_id;'],
-      ['let changed = reading.is_some_and(|r| self.apply(r));', 'let adopting = reading.as_ref().is_some_and(|(_,result)| current && result.is_ok()); let start = Instant::now(); $& if adopting { println!("adopt {snapshot_id} {} {}",probe::us(start),probe::us(Instant::now())); }'],
+      ['let changed = reading.is_some_and(|r| self.apply(r));', 'let adopting = reading.as_ref().is_some_and(|(_,result)| current && result.is_ok()); let start = Instant::now(); $& if adopting { evidence::adopted(snapshot_id); println!("adopt {snapshot_id} {} {}",probe::us(start),probe::us(Instant::now())); }'],
       ['self.capture = Some(capture);\n                self.reorder();', 'self.capture = Some(capture); let start = Instant::now(); self.reorder(); println!("reorder {} {}",probe::us(start),probe::us(Instant::now()));'],
       ["fn toggle(&mut self) {", '$& println!("pause {} {}",probe::us(Instant::now()), !self.paused);'],
     ]);

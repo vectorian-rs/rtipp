@@ -288,7 +288,9 @@ function explorer({ cpu, metal, scope, provenance: p }: Recording) {
     el("numbers").textContent =
       `Redraw ${ms(m.redraw)} · commit ${total(m.commit)} · layout ${total(m.layout)} · text ${total(m.text)} · paint ${total(m.paint)} · acquire ${total(m.acquire)} · image wait ${ms(m.image)} · GPU ${ms(m.gpu)} · end → present ${ms(m.at - m.end)} ms`;
     el("path").replaceChildren();
-    row("path", ["Path · partial", "Start", "ms", "Elapsed"], true);
+    const source = m.snapshot === null ? (scope.linked ? "No snapshot link" : "Legacy · timing only")
+      : "Snapshot " + m.snapshot + " → #" + m.seq + (m.pathUs === null ? " · incomplete" : " · " + ms(m.pathUs) + " ms");
+    row("path", [source, "Start", "ms", "Elapsed"], true);
     const left = Math.min(...m.spans.map((s) => s[1])),
       right = Math.max(...m.spans.map((s) => s[2]));
     for (const [title, a, b] of m.spans) {
@@ -319,6 +321,9 @@ function explorer({ cpu, metal, scope, provenance: p }: Recording) {
       range(frameContext[0], frameContext[1]);
     }),
   );
+  if (scope.skipped.length) out.append(text("div", "Superseded snapshots · " + scope.skipped.join(", ")));
+  for (const m of moves) if (m.snapshot !== null)
+    out.append(button("Snapshot " + m.snapshot + " → #" + m.seq + " · " + ms(m.pathUs) + " ms", () => frame(m)));
   const chain = refresh.filter((m) => m.refreshUs != null).sort((a, b) => a.refreshUs! - b.refreshUs!);
   if (chain.length) {
     const n = chain.length,

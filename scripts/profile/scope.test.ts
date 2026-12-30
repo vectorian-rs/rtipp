@@ -70,6 +70,7 @@ test("one offset for CPU and Metal; recorded nested markers and unplaced GPU rem
     "Commit",
     "Layout",
     "First row build",
+    "After redraw · unknown",
     "Presented",
   ]);
   expect(scoped(cpu, [interior(m)], "Main")).toEqual([sample(6003000)]);
@@ -80,10 +81,29 @@ test("one offset for CPU and Metal; recorded nested markers and unplaced GPU rem
   expect(() => prepare(trace, log().replace("anchor 12100000 12116000", "anchor 12104000 12120000"))).toThrow("Uncertain clock");
 });
 
+test("snapshot paths require the submitted ID; skipped, discarded and earlier frames stay separate", () => {
+  const raw = log().replace("present 5 5908000", "present 5 6002000") +
+    "\nsubmitted 6 6000000\nstage 6 Submit -6004700\nstage 6 Submit 6004800\nskip 9000000";
+  const { moves, skipped } = prepare(trace, raw).scope;
+  expect(skipped).toEqual([9000000]);
+  const linked = moves.find((m) => m.seq === 6)!;
+  expect(linked.pathUs).toBe(8000);
+  expect(linked.outstanding).toEqual([[5, 6002000]]);
+  expect(linked.spans).toContainEqual(["Submit", 6004700, 6004800]);
+  expect(moves.filter((m) => m.seq !== 6).every((m) => m.snapshot === null && m.refreshUs === null)).toBe(true);
+  expect(prepare(trace, raw.replace("stage 6 Submit 6004800", "")).scope.moves.find((m) => m.seq === 6)?.pathUs).toBeNull();
+  expect(() => prepare(trace, raw + "\nsubmitted 36 9000000")).toThrow("Ambiguous snapshot");
+  expect(() => prepare(trace, raw.replace("submitted 6", "submitted 5"))).toThrow("Incomplete snapshot");
+  const discarded = raw.replace("present 6 6008000", "present 6 0").replace("movement 6\n", "");
+  expect(prepare(trace, discarded).scope.moves.every((m) => m.snapshot === null)).toBe(true);
+});
+
 test("legacy capture is tentative; paused control must have a pause and no refreshes", () => {
   const legacy = log().replace(/^(adopt|snapshot|reorder) .*$/gm, "");
   expect(prepare(trace, legacy).scope.moves.find((m) => m.refresh)?.spans[0][0]).toBe("Prior capture?");
-  expect(prepare(trace, log(true), true).scope.moves.some((m) => m.refresh)).toBe(false);
+  const paused = prepare(trace, log(true), true).scope.moves;
+  expect(paused.some((m) => m.refresh || m.pathUs !== null)).toBe(false);
+  expect(paused.some((m) => m.interval >= 25000 && m.snapshot === null)).toBe(true);
   expect(() => prepare(trace, log(true).replace("pause 4050000 true", ""), true)).toThrow("pause");
   expect(() => prepare(trace, log(true))).toThrow("sample count");
 });
