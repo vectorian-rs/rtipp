@@ -28,7 +28,7 @@ function stats(values: number[]) {
   return { n: values.length, median, p95: values[Math.ceil(values.length * .95) - 1], max };
 }
 
-export function evidence(raw: string, scripted: boolean, cpu?: Sample[]) {
+export function evidence(raw: string, scripted: boolean, cpu?: Sample[], paused = false) {
   const lines = raw.trim().split("\n");
   const records = (tag: string) => lines.filter((l) => l.startsWith(tag + " ")).map((l) => l.split(" ").slice(1));
   const numbers = (tag: string) =>
@@ -52,9 +52,13 @@ export function evidence(raw: string, scripted: boolean, cpu?: Sample[]) {
   const inside = (t: number) => !scripted || (t >= 5_500_000 && t < 11_500_000);
   const sizes = [...new Set(records("size").map((r) => r.join("x")))];
   const control = scripted
-    ? report(lines.filter((l) => /^(focus|capture|update|draw|present|label) /.test(l)).join("\n"), "live")
+    ? report(lines.filter((l) => /^(focus|capture|update|draw|present|label) /.test(l)).join("\n"), paused ? "paused" : "live")
     : null;
   if (scripted) {
+    const pauses = records("pause");
+    if (paused) {
+      assert(pauses.length === 1 && +pauses[0][0] < 5_500_000 && pauses[0][1] === "true", "Expected pause before motion");
+    } else assert(!pauses.length, "Unexpected pause during live run");
     assert.deepEqual(sizes, ["1160x740"], "Unexpected viewport");
     assert(!inputs.length, "Manual input during scripted motion");
   }

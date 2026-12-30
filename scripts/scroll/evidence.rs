@@ -23,6 +23,18 @@ pub fn poll(t: u64) {
     });
 }
 
+thread_local! { static FIRST: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) }; }
+
+pub fn first_row() {
+    FIRST.set(Some(us(Instant::now())));
+}
+
+pub fn rows(seq: u64) {
+    if let Some(at) = FIRST.take() {
+        println!("first_row {seq} {at}");
+    }
+}
+
 pub fn observe(app: App<State>) -> App<State> {
     app.on_window_pointer(|e| {
         if matches!(e.kind(), WindowPointerKind::Scroll) {
@@ -110,7 +122,12 @@ pub fn observe(app: App<State>) -> App<State> {
         Stage(e)
             if matches!(
                 e.stage(),
-                FrameStage::Upload | FrameStage::Encode | FrameStage::Submit
+                FrameStage::Upload
+                    | FrameStage::Encode
+                    | FrameStage::Submit
+                    | FrameStage::Commit
+                    | FrameStage::Layout
+                    | FrameStage::Paint
             ) =>
         {
             if let Some(seq) = e.seq() {
