@@ -6,7 +6,7 @@
 
 The diagram shows the target workflow. The unified dashboard is a mockup with invented numbers. Today, [snapshot comparisons](RENDERING.md#native-performance-snapshots), frame reports and FlameScope are separate offline views.
 
-[Technique status](#performance-techniques) · [Agent plan](#agent-plan-for-the-seven-gaps) · [Tool guide](#tool-guide)
+[Technique status](#performance-techniques) · [Agent plan](#agent-plan) · [Tool guide](#tool-guide)
 
 ## Review a recording
 
@@ -80,7 +80,7 @@ Use the existing TypeScript/Bun probes, static HTML and inline SVG. No profiler 
 | Frame-level profiling | Where one frame spent time from redraw to presentation | ✅ Implemented |
 | Paired recording analysis | How two independent recordings differ side by side | ✅ Implemented |
 | Frame interval and tail analysis | Which gaps average FPS hides | ✅ Implemented |
-| CPU/GPU correlation | How CPU submissions relate to GPU execution | 🟡 [Native validation incomplete](#1-cpugpu-correlation) |
+| CPU/GPU correlation | Time from command buffer commit to first observed GPU activity | ✅ [Validated on M1 Max](#1-cpugpu-correlation) |
 | Critical-path analysis | Which dependencies delayed a presentation | 🟡 [Partial](#2-critical-path-analysis) |
 | Fixed-work benchmarking | Whether the same operations cost less | ✅ Implemented |
 | Allocation profiling | How many Rust allocations and requested bytes a scope produces | ✅ Implemented |
@@ -92,9 +92,9 @@ Use the existing TypeScript/Bun probes, static HTML and inline SVG. No profiler 
 | Performance snapshots | Before-and-after costs, run conditions and build identity | ✅ Implemented |
 | Machine-readable performance evidence | Which observations support each follow-up test | ✅ Implemented |
 
-## Agent plan for the seven gaps
+## Agent plan
 
-Work on **one assigned gap per PR**. Start with 1 before 2. The others are independent. If the required workload, permissions or hardware are unavailable, report the blocker to the PM and leave the status unchanged. This list is not an assignment.
+Work on **one assigned gap per PR**. Step 1 passed. Step 2 can now use its results. Steps 3–7 are independent. If the required workload, permissions or hardware are unavailable, report the blocker to the PM and leave the status unchanged. This list is not an assignment.
 
 1. State the question, control, expected signal and what would disprove it. Reproduce the symptom before adding a view. If the existing report answers the question, show the evidence and stop.
 2. Extend the nearest tool under [scripts/profile](../scripts/profile/) or [scripts/scroll](../scripts/scroll/). Keep collection diagnostic-only and replay offline. Preserve raw inputs and old recordings. Add an invented positive case and a missing or ambiguous case; missing evidence must stay unknown.
@@ -103,9 +103,13 @@ Work on **one assigned gap per PR**. Start with 1 before 2. The others are indep
 
 ### 1. CPU/GPU correlation
 
-Repeat `scroll:frames -- metal` on a focused, uncovered window. In `native.ts` and the timeline, match submissions to execution by process and command buffer ID. Check both clock markers, report uncertainty and keep queue wait separate from GPU execution.
+Run `mise run scroll:frames -- metal`, then `mise run performance:scope -- <run-directory>`. In `flamescope.html`, select a buffer by ID. The amber lane spans **commit to first observed active GPU interval**. It is not GPU execution time or a direct measurement of queue contention. A buffer ID is not a frame ID.
 
-**Pass:** verify a matched buffer against Instruments on a real Mac. A missing buffer, reused ID with ambiguous timing or failed alignment must not produce an attributed duration.
+[The parser](../scripts/profile/native.ts) filters to the target process and subtracts the end of the host interval from the earliest active stage with the same buffer ID. Both use the Instruments clock. `toGpuNs` is `null` for missing activity, duplicate submissions or reversed timing. An export without a valid pair fails. Joining to application events separately requires two consistent clock markers.
+
+**Native check passed** at `5390bf0` on M1 Max, macOS 15.7.7, Xcode 26.3, AC, Low Power Mode off, 1160 × 740 pt, 1×/50 Hz. One focused recording contained 700 submissions and 1,051 active GPU intervals. All 700 calculated gaps agreed to the nanosecond with the corresponding duration field in a separate Instruments XML export of the same trace. For example, 5,410,627,458 − (5,410,096,000 + 24,666) = 506,792 ns. This checks the calculation, not timing accuracy. The two application clock markers gave an offset of 1,979.419 ms with a half-spread of 0.564 ms.
+
+Across the **whole recording**, the gap median was 0.767 ms, p95 1.307 ms and maximum 3.594 ms. These are diagnostic results, not a comparison with the 120 Hz baseline. Two earlier recordings remain excluded: one lost focus despite 888 matches; the other had no target submissions.
 
 ### 2. Critical-path analysis
 
@@ -283,7 +287,7 @@ Pick the question first. Run the named tasks with `mise run`. Start with the sma
 | Did idle cost change? | `performance:snapshot -- baseline`, then `performance:snapshot -- candidate` on the other revision; `performance:compare` → `target/performance/comparison/report.html` | Check workload counts, warnings, medians and ranges before reading the differential flame graph. Red means more samples, not necessarily more time. |
 | Did scrolling improve? | `scroll:frames -- script` on each build, then `performance:view -- <run-directory>` → `performance.html` and `performance.json` | Alternate launch order. Compare at least three launches per condition. Report median, p95, p99, maximum and gaps >33 ms per run. Separate presentations from movements and real gestures from scripts. |
 | What ran during the hitch? | `scroll:frames -- trace`, then `performance:scope -- <run-A> [run-B]` → single or paired FlameScope | Select the frame, check eligible samples, then inspect callers. Align by refresh to find recurring bursts. A narrow or empty selection may have too little evidence. |
-| Was it the GPU or a wait? | `scroll:frames -- metal` → native trace and timeline | Inspect neighboring buffers and presentation times. Reject incomplete traces. A short GPU interval does not rule out a long wait. |
+| Was it the GPU or a wait? | `scroll:frames -- metal`, then `performance:scope -- <run-directory>` → [buffer timeline](#1-cpugpu-correlation) | Check match coverage and compare the amber gap with the active GPU lanes. A short GPU interval does not rule out a long wait. |
 | Did we actually do less work? | `scroll:work`, `agent:refresh` and `profile:combined` | Hold row count, updates and movement fixed. Compare CPU, builds and allocations. Headless results cannot establish presentation rate or energy. |
 
 **Decision:** reproduce the change on the uninstrumented release. Verify correctness, responsiveness and resource budgets before merging. Reject or revise regressions. If the result is inconclusive, repeat or keep the simpler implementation. Use the unresolved difference as the next hypothesis.

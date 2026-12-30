@@ -316,7 +316,11 @@
     let k = $("range").selectedIndex,
       t = C[selected][0],
       a = near ? t - 1e6 : data.hover ? t - 20e6 : k ? S[k - 1][0] - 34e6 : 0,
-      b = near ? t + 3e6 : data.hover ? t + 20e6 : k ? S[k - 1][0] + 5e6 : end;
+      b = near ? t + 3e6 : data.hover ? t + 20e6 : end;
+    if (!near && k) {
+      const host = hosts[k - 1];
+      b = host.at + host.ns + (host.toGpuNs ?? 0) + 5e6;
+    }
     if (scopeWindow) [a, b] = scopeWindow;
     let plot = $("chart");
     plot.replaceChildren();
