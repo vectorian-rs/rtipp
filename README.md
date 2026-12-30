@@ -18,7 +18,7 @@ cd rtipp
 mise run app
 ```
 
-If mise asks for trust, review [mise.toml](mise.toml) first. The task runs the checks, builds and locally signs `target/rtipp.app`, then opens it. [Build details and dependency notices](docs/BUILD.md). The repository does not currently specify a license for rtipp itself.
+If mise asks for trust, review [mise.toml](mise.toml) first. The task runs the checks, builds and locally signs `target/rtipp.app`, then opens it. [Build details and dependency notices](docs/BUILD.md). rtipp is licensed under the [MIT License](LICENSE).
 
 ## What can it see?
 
