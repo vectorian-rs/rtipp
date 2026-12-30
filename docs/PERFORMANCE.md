@@ -117,7 +117,12 @@ Record `mise run scroll:frames -- trace` and `mise run scroll:frames -- trace-pa
 
 The diagnostic copy carries the capture start (µs) through publication and successful UI adoption to the first Rune Submit end. `submitted <seq> <id>` links that snapshot to the redraw and presentation by frame sequence. `skip <id>` records a superseded reading or adoption. Discarded and stationary frames do not pass their links to later movements. The displayed duration runs from capture **start** to presentation and requires a complete Submit span. Legacy logs retain timing associations only. Earlier presentations outstanding at redraw start are context, not proven blockers. Neither the post-redraw gap nor the aligned Metal timeline identifies which GPU work delayed a frame.
 
-**Pending native verification.** The offline fixtures cover ID joins, supersession, discard, incomplete spans and paused motion. Previous recordings lack the submission link.
+**Native replay at `7a0841d`** (M1 Max, macOS 15.7.7, AC, Low Power Mode off, 1160 × 740 pt, 2×/120 Hz). One live and two paused six-second Time Profiler windows passed with the same diagnostic binary. Clock half-spreads were 0.637, 0.519 and 0.567 ms respectively. Four other attempts lost focus and one failed clock alignment.
+
+- Live: both refreshes linked. Capture start → presentation took 71.504 ms (#119) and 51.677 ms (#450), but the corresponding presentation intervals were only 16.667 and 16.666 ms. None of the four intervals ≥25 ms carried a new snapshot.
+- Paused: zero linked refreshes. The first run had no intervals ≥25 ms; the second had three. On #510 the interval was 29.166 ms, redraw 1.155 ms and Rune GPU duration 1.199 ms. Frames #507–509 were still outstanding at redraw start. Redraw end → presentation rose from 32.196 ms on #509 to 52.880 ms on #510. The trace does not establish why.
+
+**Overhead unresolved.** Seven of eight separate untraced launches lost focus, leaving one control and no candidate. Do not infer a performance change. Supersession and discard were checked with fixtures, not induced on hardware.
 
 **Pass:** on live and paused traces, follow one refresh and one unrelated late frame. A skipped capture must not inherit the next frame. Show only demonstrated dependencies; never sum nested or parallel stages.
 
