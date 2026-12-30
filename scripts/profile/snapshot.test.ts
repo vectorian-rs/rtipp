@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { compare, differential, render } from "./compare";
 import { operations } from "./measure";
-import { parse } from "./native";
+import { correlate, parse } from "./native";
 import { attribution, type Snapshot, version, json } from "./snapshot";
 
 const tick = `op processLoop 1 4 25 3 0 1 42
@@ -41,6 +41,17 @@ test("resolve shared trace references, filter unrelated processes, count recursi
   expect(profile.subsystems).toEqual([["text", 1]]);
   expect(profile.stages.Vertex.ns).toBe(40);
   expect(() => parse(xml.replace('ref="5"', 'id="77">42</metal-command-buffer-id'), 55, tables)).toThrow();
+});
+test("commit gap uses the first active stage of a unique target submission", () => {
+  const [host, vertex] = trace.metal;
+  expect(host.toGpuNs).toBe(40);
+  expect(correlate([host, { ...vertex, at: 150, stage: "Fragment" }, vertex])[0].toGpuNs).toBe(40);
+  expect(correlate([host, { ...vertex, at: 50 }])[0].toGpuNs).toBe(0);
+  expect(correlate([host, { ...vertex, at: 49 }])[0].toGpuNs).toBeNull();
+  expect(correlate([host, { ...vertex, buffer: "other" }])[0].toGpuNs).toBeNull();
+  expect(correlate([host, host, vertex]).slice(0, 2).map((m) => m.toGpuNs)).toEqual([null, null]);
+  expect(() => parse(xml.replace('Active</gpu-state>', 'Idle</gpu-state>'), 55, tables)).toThrow("No unambiguous");
+  expect(() => parse(xml.replace('<process ref="3"/><metal-', '<process ref="99"/><metal-'), 55, tables)).toThrow("No unambiguous");
 });
 function fixture(id: string, cpu: number[]): Snapshot {
   return {

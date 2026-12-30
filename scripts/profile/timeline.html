@@ -176,10 +176,15 @@
 <script>
   const data = TRACE_JSON;
   const C = data.cpu.map((r) => [r.at, r.thread, r.frames]);
-  const S = data.metal.filter((r) => r.stage === "Host").map((r) => [r.at, r.ns, r.buffer]);
+  const hosts = data.metal.filter((r) => r.stage === "Host");
+  const S = hosts.map((r) => [r.at, r.ns, r.buffer]);
+  const gaps = hosts.filter((r) => r.toGpuNs != null).map((r) => [r.at + r.ns, r.toGpuNs, r.buffer]);
   const G = data.metal.filter((r) => r.stage !== "Host");
   const end = Math.max(...C.map((r) => r[0] + 1e6), ...data.metal.map((r) => r.at + r.ns));
-  S.forEach((s, i) => document.getElementById("range").add(new Option("Buffer " + (i + 1))));
+  hosts.forEach(({ buffer, toGpuNs }) => {
+    const gap = toGpuNs == null ? "unknown" : (toGpuNs / 1000).toFixed(1) + " µs";
+    document.getElementById("range").add(new Option("Buffer " + buffer + " · gap " + gap));
+  });
   const $ = (id) => document.getElementById(id);
   let selected,
     near = false,
@@ -222,7 +227,10 @@
       }),
     );
   } else {
-    table.createCaption().textContent = "Whole trace · measured intervals in µs · stages can overlap";
+    table.createCaption().textContent = "Whole trace · µs · stages can overlap";
+    if (hosts.length) table.after(Object.assign(document.createElement("small"), {
+      textContent: gaps.length + "/" + hosts.length + " submissions matched · gap = commit to first observed GPU activity, not pure queue wait or GPU execution.",
+    }));
     row(["Stage", "Count", "Median", "p95", "Total"]);
     for (const stage of new Set(data.metal.map((r) => r.stage))) {
       const times = data.metal
@@ -372,6 +380,7 @@
     if (S.length)
       for (let [name, arr, col] of [
         ["Metal · creation to commit", S, "#7ebeff"],
+        ["Commit → first GPU activity", gaps, "#ffba78"],
         ...Array.from(new Set(G.map((r) => r.stage)), (stage) => [
           "GPU · " + stage,
           G.filter((r) => r.stage === stage).map((r) => [r.at, r.ns, r.buffer]),
@@ -387,7 +396,7 @@
             $("bar").textContent = desc;
             $("title").textContent = name;
             $("stamp").textContent = desc;
-            $("detail").textContent = "Hardware stage or host interval, not a sampled function stack.";
+            $("detail").textContent = "Instruments interval, not a sampled function stack. Buffer IDs are not frame IDs.";
           });
         }
         y += 30;

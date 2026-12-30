@@ -3,7 +3,24 @@ import { readFileSync, rmSync } from "node:fs";
 import { read } from "../usage";
 
 export type Sample = { at: number; thread: string; frames: string[] };
-export type Interval = { at: number; ns: number; stage: string; buffer: string };
+export type Interval = { at: number; ns: number; stage: string; buffer: string; toGpuNs?: number | null };
+
+// One process, one Instruments clock. Multiple GPU stages can share a submission.
+export function correlate(metal: Interval[]): Interval[] {
+  const first = new Map<string, number>(), hosts = new Set<string>(), reused = new Set<string>();
+  for (const { buffer, stage, at } of metal) {
+    if (stage !== "Host") first.set(buffer, Math.min(first.get(buffer) ?? Infinity, at));
+    else if (hosts.has(buffer)) reused.add(buffer);
+    else hosts.add(buffer);
+  }
+  return metal.map((m) => {
+    if (m.stage !== "Host") return m;
+    const start = first.get(m.buffer), commit = m.at + m.ns;
+    if (!m.buffer || reused.has(m.buffer) || start === undefined || start < commit) return { ...m, toGpuNs: null };
+    return { ...m, toGpuNs: start - commit };
+  });
+}
+
 export type Trace = { cpu: Sample[]; metal: Interval[] };
 const schemas = ["metal-application-command-buffer-submissions", "time-profile", "metal-gpu-intervals"];
 
@@ -78,11 +95,13 @@ export function parse(xml: string, pid: number, tables: string[], cpuOnly = fals
     .filter((r) => value(r, "gpu-state") === "Active")
     .map((r) => interval(r, value(r, "gpu-channel-name")))
     .filter((r) => buffers.has(r.buffer));
+  const metal = correlate([...host, ...gpu]);
+  assert(metal.every((r) => Number.isSafeInteger(r.at) && Number.isSafeInteger(r.ns) && r.ns > 0), "Invalid Metal interval");
   assert(
-    gpu.length && [...host, ...gpu].every((r) => Number.isSafeInteger(r.at) && r.ns > 0),
-    "Incomplete native trace",
+    metal.some((m) => m.toGpuNs != null),
+    `No unambiguous Metal match (${host.length} target submissions, ${gpu.length} active intervals with matching IDs)`,
   );
-  return { cpu, metal: [...host, ...gpu] };
+  return { cpu, metal };
 }
 
 export async function native(dir: string, pid: number, seconds: number, cpuProbe?: string, symbol = "rtipp_performance::") {

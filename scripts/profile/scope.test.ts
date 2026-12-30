@@ -77,6 +77,7 @@ test("one offset for CPU and Metal; recorded nested markers and unplaced GPU rem
     "publish",
   );
   expect(() => prepare({ ...trace, cpu: [sample(1)] }, log())).toThrow("anchors");
+  expect(() => prepare(trace, log().replace("anchor 12100000 12116000", "anchor 12104000 12120000"))).toThrow("Uncertain clock");
 });
 
 test("legacy capture is tentative; paused control must have a pause and no refreshes", () => {

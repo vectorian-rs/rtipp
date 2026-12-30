@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { basename, dirname, join, resolve } from "node:path";
 import { readdirSync } from "node:fs";
-import type { Trace } from "./native";
+import { correlate, type Trace } from "./native";
 import { evidence } from "../scroll/frames";
 
 type Run = ReturnType<typeof evidence>;
@@ -97,7 +97,7 @@ export function prepare(trace: Trace, raw?: string, paused = false) {
   const uncertaintyUs = clock ? Math.max(...clock.offsets.map((t) => Math.abs(t - clock.offsetUs))) : null;
   return {
     cpu: cpu.map((s) => ({ ...s, at: s.at + offset })).sort((a, b) => a.at - b.at),
-    metal: metal.map((m) => ({ ...m, at: m.at + offset })),
+    metal: correlate(metal).map((m) => ({ ...m, at: m.at + offset })),
     scope: {
       clock,
       uncertaintyUs,
