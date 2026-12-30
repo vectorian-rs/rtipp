@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.1](https://github.com/vectorian-rs/rtipp/releases/tag/v0.1.1) — 2026-12-30
+
+- Included the [MIT License](LICENSE) in the source archives and declared it in Cargo metadata.
+- Updated build instructions, the Rune walkthrough and the guide to investigating late frames with FlameScope.
+- No application code or dependency changes. [0.1.0 remains the performance baseline](docs/BASELINE-0.1.0.md).
+
 ## [0.1.0](https://github.com/vectorian-rs/rtipp/releases/tag/v0.1.0) — 2026-12-30
 
 First source release of rtipp, a read-only process monitor for Apple silicon Macs. [Build and run](docs/BUILD.md) · [Source at release](https://github.com/vectorian-rs/rtipp/tree/v0.1.0)

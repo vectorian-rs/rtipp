@@ -4,7 +4,7 @@ A read-only process monitor for Apple silicon Macs, written in Rust with [Rune](
 
 The design question was simple: **why should scrolling wait for a process sample, or a scroll gesture trigger another sample?** One worker collects readings every 3, 5 or 10 seconds. The window draws from memory at its own pace. There’s no browser engine, background service or continuous animation loop.
 
-[0.1.0 source release](https://github.com/vectorian-rs/rtipp/releases/tag/v0.1.0) · [Changelog](CHANGELOG.md) · [Measurements and limitations](docs/BASELINE-0.1.0.md)
+[0.1.1 source release](https://github.com/vectorian-rs/rtipp/releases/tag/v0.1.1) · [Changelog](CHANGELOG.md) · [Measurements and limitations](docs/BASELINE-0.1.0.md)
 
 ## Run it
 
@@ -13,7 +13,7 @@ Tested on an M1 Max running macOS 15.7.7. The deployment target is 15.0, but tha
 Install Apple’s Command Line Tools, native arm64 Rust with `rustfmt` and `clippy`, and [mise](https://mise.jdx.dev/). To build the published version:
 
 ```sh
-git clone --branch v0.1.0 --depth 1 https://github.com/vectorian-rs/rtipp.git
+git clone --branch v0.1.1 --depth 1 https://github.com/vectorian-rs/rtipp.git
 cd rtipp
 mise run app
 ```
@@ -35,6 +35,8 @@ Press **⌘F** and enter a name fragment or an exact PID. Click a matching row, 
 Choose **Pause** to inspect a snapshot or click **3s ↻** to change the interval. Use **⌘T** to cycle themes, **⌘+ / ⌘−** to zoom, **⌘0** to reset and **⌘Q** to quit. [Controls and display conventions](docs/SPEC.md#window).
 
 ## What does the monitor cost?
+
+Version 0.1.1 updates licensing and documentation only. These measurements are from 0.1.0.
 
 Three launches on AC power, default CPU list, 3-second sampling. Each run had a 31.5-second warmup and a 60-second measurement. The window was **not frontmost at any endpoint**. These are medians of run means, not controlled foreground or battery measurements.
 

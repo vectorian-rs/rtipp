@@ -1,6 +1,6 @@
 # Build and run rtipp
 
-Version 0.1.0 is a source release for Apple silicon. It was tested on macOS 15.7.7. The deployment target is 15.0; compatibility with that version is unverified.
+Version 0.1.1 is a source release for Apple silicon. It was tested on macOS 15.7.7. The deployment target is 15.0; compatibility with that version is unverified.
 
 On an M-series Mac, install Apple’s Command Line Tools, native arm64 Rust with `rustfmt` and `clippy`, and [mise](https://mise.jdx.dev/). From the repository root, run:
 
@@ -16,7 +16,7 @@ See the [specification](SPEC.md) for intended behavior, the [release baseline](B
 
 ## Source-release notices
 
-The 0.1.0 source tree references dependencies through Cargo; it does not vendor them or include a built app. The locked arm64 normal/build graph contains 43 distinct dependencies. All offer MIT terms, with two also requiring additional notices. See Rune’s pinned [MIT license](https://github.com/anomalyco/rune/blob/fdd556d06cf154b9c5667f1b04d272b6dcada424/LICENSE) and [third-party notices](https://github.com/anomalyco/rune/blob/fdd556d06cf154b9c5667f1b04d272b6dcada424/THIRD_PARTY_NOTICES.md):
+rtipp is distributed under the [MIT License](../LICENSE). The source tree references dependencies through Cargo; it does not vendor them or include a built app. The locked arm64 normal/build graph contains 43 distinct dependencies. All offer MIT terms, with two also requiring additional notices. See Rune’s pinned [MIT license](https://github.com/anomalyco/rune/blob/fdd556d06cf154b9c5667f1b04d272b6dcada424/LICENSE) and [third-party notices](https://github.com/anomalyco/rune/blob/fdd556d06cf154b9c5667f1b04d272b6dcada424/THIRD_PARTY_NOTICES.md):
 
 - `rune-svg`: [BSD-3-Clause](https://github.com/anomalyco/rune/blob/fdd556d06cf154b9c5667f1b04d272b6dcada424/crates/rune-svg/LICENSE-BSD-3-CLAUSE) in addition to MIT.
 - `rune-text-fonts`: SIL OFL 1.1 in addition to MIT. See the [Inter](https://github.com/anomalyco/rune/blob/fdd556d06cf154b9c5667f1b04d272b6dcada424/crates/rune-text-fonts/assets/Inter-LICENSE.txt) and [IBM Plex Mono](https://github.com/anomalyco/rune/blob/fdd556d06cf154b9c5667f1b04d272b6dcada424/crates/rune-text-fonts/assets/IBMPlexMono-LICENSE.txt) notices.
