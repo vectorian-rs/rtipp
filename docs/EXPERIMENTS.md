@@ -2,6 +2,25 @@
 
 Draft for selection, not a release claim. Target `8508986` (#19, retained paint **on**). Vary one thing at a time; #8 uses an explicit non-recycling control because #19 already includes slot reuse. The already-enabled hover improvement is not a ninth saving. No production changes in this draft.
 
+## Snapshot ownership replay
+
+Run `mise run profile:lifetimes` for a separate diagnostic, not one of the eight optimization candidates below. The [replay](../scripts/profile/lifetimes.rs) uses the real Rust capture and row types with 2,000 invented process names. It checks net allocation count and requested bytes against the row vector and string capacities at each boundary. Reallocation releases the old layout and requests the new one, even at the same address.
+
+M1 Max, macOS 15.7.7, optimized arm64 replay at `0e91a2a`. One cycle, bytes:
+
+| Phase | Alloc | Realloc | Free | Requested | Released | Outstanding |
+|---|---:|---:|---:|---:|---:|---:|
+| Create | 2,001 | 0 | 0 | 396,000 | 0 | 396,000 |
+| Reserve for 4,000 rows | 0 | 1 | 0 | 736,000 | 368,000 | 764,000 |
+| Shrink to 100 | 0 | 1 | 1,900 | 18,400 | 762,600 | 19,800 |
+| Replace | 2,001 | 0 | 101 | 396,000 | 19,800 | 396,000 |
+| Evict, keeping one name | 0 | 0 | 2,000 | 0 | 395,986 | 14 |
+| Release name | 0 | 0 | 1 | 0 | 14 | 0 |
+
+The 1,546,400 requested bytes are volume, not peak memory. The final zero covers this one single-threaded owner, not allocator caches, other threads, Rune, Metal or the shipping app. The [runner](../scripts/profile/lifetimes.ts) saves phase counts and separate 100-cycle wall times with and without counters. Across four fresh launches each, median wall time per 100 cycles rose from 19.832 ms (19.553–32.003) to 25.217 ms (23.089–27.283). The ranges overlap. Do not treat instrumented time as release cost.
+
+The optional [long run](PERFORMANCE.md#3-allocation-lifetime-analysis) repeats the cycle every three seconds, sampling the child once per minute after release. A missed cycle or a detected power change aborts the run.
+
 ## Decision matrix
 
 `—` means not measured. Δ = candidate − control; % = 100 × Δ / control (unavailable for a zero control). Negative means lower cost. Rows use different workloads; **do not sum or compound them**. An isolated allocation or CPU change is not an application CPU change.

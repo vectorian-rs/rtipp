@@ -84,7 +84,7 @@ Use the existing TypeScript/Bun probes, static HTML and inline SVG. No profiler 
 | Critical-path analysis | Which snapshot reached a presentation and what time remains unexplained | ✅ [Validated on M1 Max](#2-critical-path-analysis) |
 | Fixed-work benchmarking | Whether the same operations cost less | ✅ Implemented |
 | Allocation profiling | How many Rust allocations and requested bytes a scope produces | ✅ Implemented |
-| Allocation lifetime analysis | How long memory remains allocated and who releases it | ⚪ [Planned](#3-allocation-lifetime-analysis) |
+| Allocation lifetime analysis | What survives replacement, eviction and release | 🟡 [Snapshot replay; soak pending](#3-allocation-lifetime-analysis) |
 | Call graphs | How different paths reach the same functions | 🟡 [Caller rankings only](#4-call-graphs) |
 | Scatter plots | How cost varies with workload size | ⚪ [Planned](#5-scatter-plots) |
 | Off-CPU profiling | When threads are blocked or ready but not running | 🟡 [Wait classification only](#6-off-cpu-profiling) |
@@ -136,7 +136,7 @@ Both refreshes linked in every B run. No consistent slowdown was apparent; overl
 
 ### 3. Allocation lifetime analysis
 
-Extend the [allocation experiments](EXPERIMENTS.md) with a diagnostic that tracks one owner from creation through replacement and drop. Replay growth, shrinkage and eviction with invented rows. Report outstanding bytes separately from allocation volume, RSS and footprint.
+Run `mise run profile:lifetimes` for the [snapshot ownership replay](EXPERIMENTS.md#snapshot-ownership-replay). For a post-warmup series, use `mise run profile:lifetimes -- 480` on AC with Low Power Mode off. Keep the Mac awake. One eight-hour run includes the 10- and 60-minute checkpoints; `10` or `60` also works for shorter runs. Inspect `memory.jsonl` in the printed directory. Compare RSS and physical footprint separately at the same post-release boundary. A partial series cannot establish long-term stability.
 
 **Pass:** reconcile known allocations, reallocations and frees, including one deliberately retained object. Check post-warmup trends at 10 minutes, 1 hour and 8 hours on hardware before drawing long-term conclusions.
 
@@ -263,7 +263,7 @@ Use a supported native power instrument alongside the visible benchmark protocol
 - Prefer measured changes to ownership and reuse over blanket inline directives.
 - Never treat fewer frames alone as a performance improvement.
 
-### 7. Phase 3 — Allocation and resource lifetimes (proposal only)
+### 7. Phase 3 — Allocation and resource lifetimes (snapshot replay only)
 
 - Define a steady-state budget of zero avoidable heap calls inside hot loops.
 - Separate startup, first use, stable refresh, changing rows and capacity growth.
@@ -305,6 +305,7 @@ Pick the question first. Run the named tasks with `mise run`. Start with the sma
 | Did scrolling improve? | `scroll:frames -- script` on each build, then `performance:view -- <run-directory>` → `performance.html` and `performance.json` | Alternate launch order. Compare at least three launches per condition. Report median, p95, p99, maximum and gaps >33 ms per run. Separate presentations from movements and real gestures from scripts. |
 | What ran during the hitch? | `scroll:frames -- trace`, then `performance:scope -- <run-A> [run-B]` → single or paired FlameScope | Select the frame, check eligible samples, then inspect callers. Align by refresh to find recurring bursts. A narrow or empty selection may have too little evidence. |
 | Was it the GPU or a wait? | `scroll:frames -- metal`, then `performance:scope -- <run-directory>` → [buffer timeline](#1-cpugpu-correlation) | Check match coverage and compare the amber gap with the active GPU lanes. A short GPU interval does not rule out a long wait. |
+| What survives dropping a snapshot? | `profile:lifetimes` → `phases.jsonl` | Compare outstanding requested bytes after eviction and final release. The diagnostic uses invented rows, not the live application. |
 | Did we actually do less work? | `scroll:work`, `agent:refresh` and `profile:combined` | Hold row count, updates and movement fixed. Compare CPU, builds and allocations. Headless results cannot establish presentation rate or energy. |
 
 **Decision:** reproduce the change on the uninstrumented release. Verify correctness, responsiveness and resource budgets before merging. Reject or revise regressions. If the result is inconclusive, repeat or keep the simpler implementation. Use the unresolved difference as the next hypothesis.
