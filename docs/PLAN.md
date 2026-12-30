@@ -1,4 +1,4 @@
-# rtipp — 0.1.0 release plan
+# rtipp — measurement protocol and release history
 
 ## Assignments
 
@@ -20,13 +20,13 @@ Workers are idle. PM owns shared docs and integration. No worker builds during m
 
 ## 0.1.0 scope and order
 
-**Release goal:** identify a busy process, see whether a spike persisted, and follow it without confusing system readings with process activity. This checklist governs release scope; the prototype milestones below are verification notes, not additional feature commitments.
+**Release goal:** identify a busy process, see whether a spike persisted, and follow it without confusing system readings with process activity. This checklist records the original goals. See the [baseline](BASELINE-0.1.0.md) for completed measurements and remaining gaps.
 
 1. [x] **Integrate monitoring and controls.** CPU, Memory and Storage process tables; GPU and System & Network summaries; CPU List/Tree; four themes.
 2. [x] **Retain 121 fixed chart slots.** Each 3, 5 or 10 s capture advances one slot. Keep history across pauses and reserve a gap on recovery. No process tables in history.
-3. [x] **Display trends.** Per-core CPU and aggregate receive/send histories use existing samples. CPU, Memory, Storage and GPU summaries use current utilization meters. Measure incremental cost on a quiet host before release.
+3. [x] **Display trends.** Per-core CPU and aggregate receive/send histories use existing samples. CPU, Memory, Storage and GPU summaries use current utilization meters. The incremental cost still needs a controlled measurement.
 4. [ ] **Freeze features and verify the candidate.** Run the native walkthrough below and the Phase 1 lifecycle cases. Compare readings over matching intervals. Block release on incorrect attribution, stale updates, selection jumps, inaccessible controls, continuous idle redraw, data leaks or a worker surviving quit.
-5. [ ] **Measure and release.** Run [checks](#checks) and Phase 2 on the exact candidate. Record per-view idle CPU/RSS and paused CPU, size, startup and scrolling against the [targets](#measurement-protocol). Investigate regressions and document any accepted misses. Confirm Cargo and bundle versions, tested OS versions, notices and known limits. After user review, tag the approved main commit `v0.1.0` with build/run instructions. This is a source release, not a signed distribution.
+5. [x] **Publish the source release.** Tagged `v0.1.0` at `7468895`. The [release baseline](BASELINE-0.1.0.md) records which measurements and native checks are still missing.
 
 ### Retired experiments
 
@@ -34,7 +34,7 @@ Workers are idle. PM owns shared docs and integration. No worker builds during m
 - **Do not replay #8 wholesale.** `4def8cc` and `bf5645d` overlap `f47d9f9` (ASCII matching, in-place pin ordering). `field_value` already appends accessible details and moves formatted metrics into cells (`5f54237`); it still clones the visible name. Faster collection does not imply cheaper rendering.
 - **Avoid retention without evidence.** The aligned process buffer (`0969fa4`) saved one allocation but not measurable CPU in the [earlier trial](#results). Rotating tick maps (`79d36ac`) would now need to clear CPU **and disk** baselines for vanished or reused identities. Boxed paths and reserved maps (`0043f89`) warrant a full-path workload, not default idle. Do not mix the status/start representation change (`c380770`) into a name experiment.
 
-**Next experiment: inline short names (`ae941e6`), not whole-row caching.** Local arm64 replay at `2003e44`, Rust `opt-level=z`: copy the same 855 already-resolved names into a fresh vector of current-layout rows, other fields defaulted. Count Rust allocator calls including the vector, check every UTF-8 name for equality, then drop the vector. Long names use `Box<str>`. No names recorded. Three passes agreed for the current, 22 and 32 byte cases.
+**Historical allocation experiment: inline short names (`ae941e6`).** Local arm64 replay at `2003e44`, Rust `opt-level=z`: copy the same 855 already-resolved names into a fresh vector of current-layout rows, other fields defaulted. Count Rust allocator calls including the vector, check every UTF-8 name for equality, then drop the vector. Long names use `Box<str>`. No names recorded. Three passes agreed for the current, 22 and 32 byte cases.
 
 | Storage | Bytes/row | Allocations | Requested bytes |
 | --- | ---: | ---: | ---: |
@@ -43,9 +43,9 @@ Workers are idle. PM owns shared docs and integration. No worker builds during m
 | 23 inline bytes | 192 | 174 | 169,946 |
 | Original 32 inline bytes | 200 | 86 | 174,339 |
 
-Test 22 bytes first: 656 fewer calls without growing the row on this compiler. This isolates ownership, not OS reads, basename recovery, CPU or RSS. Compare against the same `String` baseline including teardown, search and sort. Check multibyte boundaries, invalid UTF-8 replacement, verified long names, PID reuse and accessible labels. Keep only a repeatable end-to-end benefit without memory or interaction regression.
+The initial choice was 22 bytes: 656 fewer calls without growing the row on this compiler. This isolates ownership, not OS reads, basename recovery, CPU or RSS. Compare against the same `String` baseline including teardown, search and sort. Check multibyte boundaries, invalid UTF-8 replacement, verified long names, PID reuse and accessible labels. Keep only a repeatable end-to-end benefit without memory or interaction regression.
 
-### After 0.1.0, in priority order
+### Earlier feature ideas, not the 0.2.0 plan
 
 | Priority | Candidate | Decision before shipping |
 | --- | --- | --- |

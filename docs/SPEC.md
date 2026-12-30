@@ -6,7 +6,7 @@
 
 ## Platform
 
-- M-series Macs only. One native Rust executable targeting `aarch64-apple-darwin`. No Intel slice, Rosetta, webview or alternate graphics backend. Proposed deployment floor: macOS 15.0. Validate before claiming compatibility; a run on 15.7.7 alone does not establish 15.0 support.
+- M-series Macs only. One native Rust executable targeting `aarch64-apple-darwin`. No Intel slice, Rosetta, webview or alternate graphics backend. Deployment target: macOS 15.0. Tested on 15.7.7; compatibility with 15.0 is unverified.
 - Rune with defaults disabled, native Metal and precompiled shaders. Keep development tools out of the shipped build. Metal rendering and GPU monitoring are separate: renderer activity is not a measure of system GPU utilization.
 
 ## Window
@@ -20,7 +20,6 @@ CPU 23%    Memory 29%    Storage 70%    GPU 14%    System & Network
 Name                 PID   Status        CPU ↓   CPU time   Threads   Memory   Runtime
 example-worker       314   Running       152%    00:01:23.00     12   218 MiB  00:04:13
 example-editor        42   Sleeping        2%    00:00:12.00      4    86 MiB  01:12:07
-example-editor        42   Sleeping         2%     86 MiB   01:12:07
 ```
 
 - Show muted presentation FPS in a fixed-width slot beside status when space permits. Measure app presentation cadence during table scrolling. Use five or more presented horizontal or vertical offset changes to establish the window, counting all actual presentations between its endpoints, never discarded frames; mark the last reading as Last after one second at rest and show — only before the first measurement. Do not start a redraw loop or tie this to sampler pause.
@@ -82,8 +81,8 @@ Rune view    → summary + visible rows from memory
 
 Keep the normal path readable in one or two app calls after the callback. A file boundary does not require an interface. The worker owns `System`; the UI owns the latest readings, query, sort and selection. Use a single standard-library worker with an interruptible wait for pause/resume/quit. Verify Rune’s delivery and shutdown semantics before choosing any extra synchronization. No system calls in render, no per-frame sampling or full-table cloning. Compute order when inputs change, not on a scroll. Keep checks beside the logic they cover.
 
-Use Rune and `std` for the UI; add `sysinfo` only for live sampling. No workspace, webview, IPC, JSON round-trip, async runtime, event bus, service/repository split, generic provider, global store or custom widget kit. Extract a helper only if it removes real repetition or makes a rule easier to see. If reusing NeoHtop code, retain its MIT notice (`neohtop/LICENSE` in the local reference tree) and check third-party assets separately.
+Use Rune and `std` for the UI, `sysinfo` for system CPU and memory, and `libc` and native bindings for macOS counters. No workspace, webview, IPC, JSON round-trip, async runtime, event bus, service/repository split, generic provider, global store or custom widget kit. Extract a helper only if it removes real repetition or makes a rule easier to see. If reusing NeoHtop code, retain its MIT notice (`neohtop/LICENSE` in the local reference tree) and check third-party assets separately.
 
 ## Acceptance boundary
 
-The reference [feature inventory](initial.md#what-the-reference-actually-does) lists intentional omissions, including termination, port search and custom themes. Only the bounded system trends above are in scope. No installer or auto-updater in this scope. The native Metal path, usable keyboard navigation, correct readings and no continuous redraw when unchanged are requirements. Size and timing numbers in [PLAN.md](PLAN.md#measurement-protocol) are evaluation targets, not measured results.
+The reference [feature inventory](initial.md#what-the-reference-actually-does) lists intentional omissions, including termination, port search and custom themes. Only the bounded system trends above are in scope. No installer or auto-updater in this scope. The native Metal path, usable keyboard navigation, correct readings and no continuous redraw when unchanged are requirements. See the [release baseline](BASELINE-0.1.0.md) for verification status. Size and timing numbers in [PLAN.md](PLAN.md#measurement-protocol) are evaluation targets, not measured results.

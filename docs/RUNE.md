@@ -4,6 +4,62 @@
 
 See [Scrolling independently of sampling](RENDERING.md) for the worker/UI handoff, native frame measurements and which rendering techniques are worth testing.
 
+## Learn Rune by following a keystroke
+
+Run `mise run app`, choose **Pause**, press ⌘F and type `rtipp` into search. The table changes even though the sampler is stopped. Here's how to build that interaction.
+
+### 1. Give the window some state
+
+Start at the bottom of [src/main.rs](../src/main.rs). This line tells Rune how to create the app's data and how to turn that data into a window:
+
+```rust
+AppSpec::new("rtipp", (1160.0, 740.0), State::new, view::window)
+```
+
+Notice that `State::new` and `view::window` have no parentheses. We're passing functions for Rune to call, not calling them ourselves. `State` holds the latest readings, the search text and the order of the matching rows.
+
+### 2. Connect an input to that state
+
+In `search_field` in [src/view/controls.rs](../src/view/controls.rs), `row()` arranges children side by side and `col()` stacks them vertically. The search row contains a text input and a label. Look for these two lines on the input:
+
+```rust
+.on_edit(|state: &mut State| &mut state.query)
+.on_input_change(filter)
+```
+
+The first line tells Rune where to edit the text. The `|state: &mut State|` syntax introduces a closure, a small anonymous function. Here it borrows the state mutably (`&mut State`) and hands Rune just the editable `query` field. The second line calls `filter` in [src/view.rs](../src/view.rs) when the text changes:
+
+```rust
+fn filter(s: &mut State, tx: &mut Tx) {
+    s.reorder();
+    if let Some((pid, _)) = s.selected
+        && !s.tree.visible.is_empty()
+    {
+        tx.scroll_into_view(format!("pid-{pid}"));
+    } else {
+        tx.scroll_to_instant(TABLE, 0.0, 0.0);
+    }
+}
+```
+
+`s.reorder()` updates the matching rows. In tree view, `tx.scroll_into_view(...)` keeps the selected process visible if it still matches. Otherwise, `tx.scroll_to_instant(...)` returns to the top.
+
+### 3. Draw the result
+
+Imagine the snapshot contains `[editor, rtipp, worker]`. Searching for `rtipp` leaves `s.order` equal to `[1]`. The first visible row is now the second process in the snapshot. No process record moved.
+
+In [src/view/table.rs](../src/view/table.rs), `virtual_rows_key_with` takes the row count, row height, a function that identifies each row, and `process`, the function that builds one row. `process` takes `&State`, not `&mut State`: it only needs to read the result. That's a useful pattern for your own GUI: **handle input by changing state, then describe what the screen should look like from that state.**
+
+### Try a small change
+
+In `search_field`, find `format!("{} found", state.order.len())` and replace it with:
+
+```rust
+format!("{} matches for {}", state.order.len(), state.query.text.trim())
+```
+
+Quit the app, run `mise run app` again, and type a short query. Watch the label change with each edit. Clear the query and the `⌘F` hint returns. You changed the view without adding an event handler or touching the sampler.
+
 ## Where changes belong
 
 | Responsibility | Existing home | Rule |
@@ -11,7 +67,7 @@ See [Scrolling independently of sampling](RENDERING.md) for the worker/UI handof
 | Read the system | [`sample.rs`](../src/sample.rs) and its modules | Return real readings or unavailable values. No Rune elements or sampling during render. |
 | Deliver updates | [`main.rs`](../src/main.rs), [`history.rs`](../src/history.rs) | One worker, latest capture and bounded history. Preserve timestamps and gaps when the UI skips a capture. Wake the UI for work, not an animation loop. |
 | Decide what is visible | [`view.rs`](../src/view.rs), [`view/tree.rs`](../src/view/tree.rs) | Apply filtering, order, pins, identity and navigation on state changes. `window` composes the result; don't re-sort on paint. |
-| Build interactive elements | [`controls.rs`](../src/view/controls.rs), [`table.rs`](../src/view/table.rs) | Keep Rune text editing, keyboard handling, roles and labels. `virtual_rows` builds visible rows instead of one element tree per process. |
+| Build interactive elements | [`controls.rs`](../src/view/controls.rs), [`table.rs`](../src/view/table.rs) | Keep Rune text editing, keyboard handling, roles and labels. `virtual_rows_key_with` builds visible rows and a small margin rather than a tree for every process. |
 | Draw resource history | [`overview.rs`](../src/view/overview.rs), [`theme.rs`](../src/view/theme.rs) | Keep numeric geometry in Rust and colors in the palette. Build one shape per chart, not one UI node per dot. |
 
 For example, a new history metric should have a defined unit and unavailable state, a bounded sample in history, a Rust value selector passed to `trace` where the scale fits, and a labelled canvas. `network_dots` has its own geometry because it mirrors receive/send around a gap with one common peak. Missing samples draw nothing. The 121 chart slots are sample positions, not seconds. CPU, GPU and network use the same fixed spacing even across interval changes. There is no need to upload a process table to the GPU.

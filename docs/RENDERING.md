@@ -174,6 +174,7 @@ Use the same foreground conditions as `scroll`. The following tasks build **diag
 | `gesture` | Scroll continuously, then flick, reverse, and try short separated bursts. Repeat with sampling paused. Quit with ⌘Q within three minutes. Does a low `publish` window contain repeated long intervals or one gap? |
 | `script` | Can a fixed 1,000 pt/s path reproduce it without trackpad input? Check the middle six seconds, not launch or rest. |
 | `trace` | Which **running** main-thread stacks fall inside redraws ending in normal (≤12.5 ms) vs late (≥25 ms) presentation intervals? |
+| `trace-paused` | Repeat with sampling paused during scripted motion. Verify the mode and focus before comparing with `trace`; native validation is pending. |
 | `metal` | Same scripted motion with Time Profiler and Metal System Trace. Inspect matched command buffers separately from presented frames. |
 | `compare double` | Does explicitly limiting Rune to two drawables change acquisition delays, misses and movement cadence? |
 | `compare damage` / `compare large` | Does partial damage activate, first with the default backing cap, then with large backings allowed? Check `partialWhole` and fallback reasons before interpreting cost. |
@@ -184,11 +185,13 @@ Poll can finish before redraw starts. Mark the first successfully presented draw
 
 In one real gesture recording before the FPS correction, 50 movements followed a presentation interval ≥24,999 µs with a movement gap ≤50 ms. Two followed updates, 19 spent over 8.33 ms in Paint, and nine of those 19 built no rows. Of the 11 intervals over 33 ms, nine had 30.77–52.47 ms between draws but only 0.56–2.70 ms of redraw. Dispatch finished 0.15–0.62 ms before those redraws; the recording lacks platform input timestamps. The other two redraws took 24.53 ms (17.52 ms Commit after an update) and 22.93 ms (13.99 ms Paint without an update). This mixed-size session cannot establish a controlled rate or identify individual functions.
 
+For an interactive view, [open the trace in FlameScope](PERFORMANCE.md#inspect-a-time-range-in-flamescope).
+
 `timeline.json` contains symbolicated samples in Instruments time (ns); divide by 1,000 and add `clock.offsetUs` for probe time. Two 16 ms CPU markers outside motion estimate that offset. Reject weak or inconsistent markers. Exclude samples within 1 ms of redraw boundaries; short redraws can have no eligible samples. Sampling misses blocked time, and work queued earlier can delay a later presentation. Never add nested stages or infer a cause from stack frequency alone. Confirm with a repeated single-change comparison and the expected change in the suspected mechanism.
 
-### Overscan candidate
+### Overscan in 0.1.0
 
-The pinned [implementation](https://github.com/anomalyco/rune/blob/fdd556d06cf154b9c5667f1b04d272b6dcada424/crates/rune-el/src/el/virtual_list.rs#L340-L358) uses 0.75 viewport per side with a 0.35 edge, despite older builder prose. The candidate uses 0.5 and 0.1: same nominal 0.4 travel between refills, less margin on fast reversals. In the 2,000-row Rune test at 1160×740, the first midpoint jump settled with 32 → 26 mounted process rows and 738 → 630 layout nodes. Cumulative commits after jumps to indices 1000, 1980, 20 and 1000 were 20 → 9. `VirtualFill::Lazy` didn't further reduce those counts and was omitted. These are headless work counts, **not** speed or power results. Check fast reversals and keyboard navigation on hardware before accepting the smaller margin.
+The pinned [implementation](https://github.com/anomalyco/rune/blob/fdd556d06cf154b9c5667f1b04d272b6dcada424/crates/rune-el/src/el/virtual_list.rs#L340-L358) uses 0.75 viewport per side with a 0.35 edge, despite older builder prose. rtipp uses 0.5 and 0.1: same nominal 0.4 travel between refills, less margin on fast reversals. In the 2,000-row Rune test at 1160×740, the first midpoint jump settled with 32 → 26 mounted process rows and 738 → 630 layout nodes. Cumulative commits after jumps to indices 1000, 1980, 20 and 1000 were 20 → 9. `VirtualFill::Lazy` didn't further reduce those counts and was omitted. These are headless work counts, **not** speed or power results. Check fast reversals and keyboard navigation on hardware before accepting the smaller margin.
 
 ## Fixed work and native cross-check · PR #18
 
