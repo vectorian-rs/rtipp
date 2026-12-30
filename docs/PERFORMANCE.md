@@ -2,6 +2,12 @@
 
 **Start with a user-visible symptom.** Trace it through measurements to a short list of experiments. A proposed fix needs a control, a predicted change in the suspected mechanism and a better user outcome. A faster kernel call, fewer allocations or a narrower stack alone is not a win.
 
+![Performance loop: compare the same work on two builds, inspect differences and verify the outcome before merging.](performance-loop.svg)
+
+The diagram shows the target workflow. The unified dashboard is a mockup with invented numbers. Today, [snapshot comparisons](RENDERING.md#native-performance-snapshots), frame reports and FlameScope are separate offline views.
+
+[Technique status](#performance-techniques) · [Agent plan](#agent-plan-for-the-seven-gaps) · [Tool guide](#tool-guide)
+
 ## Review a recording
 
 Start with the [0.1.0 baseline](BASELINE-0.1.0.md). The summary below works with scripted frame logs. To inspect CPU stacks, record a `trace` or `metal` run and use [FlameScope](#inspect-a-time-range-in-flamescope).
@@ -56,17 +62,86 @@ A CPU trace alone cannot show Metal execution. A recording without synchronized 
 
 Use the existing TypeScript/Bun probes, static HTML and inline SVG. No profiler in the shipping app, dashboard service, telemetry database, new chart library or second trace collector. The [visualization article](https://medium.com/performance-engineering-for-the-ordinary-barbie/surfacing-performance-issues-with-effective-visualization-of-profiling-data-7ac4430950d3) distinguishes aggregate cost, callers, chronology and bursts. Choose the cheapest view that can disprove the proposed fix.
 
-| Priority / method | Already available | Missing capability and when to build it |
+## Performance techniques
+
+✅ Implemented means the tool exists, not that a candidate won. 🟡 marks incomplete evidence or functionality. ⚪ marks a proposal. Each open item links to its acceptance test.
+
+| Technique | What it reveals | Status |
 |---|---|---|
-| **Now · intervals, histogram and tails** | This page, `scroll:frames`, `scroll` and [release goals](PLAN.md#working-bounds-and-stopping-rules) | Repeat ≥3 matched launches per condition, rotating order. Before another UI, summarize per-launch p50/p95/p99/max, >33 ms counts and hitch time per active second. Split scripted motion, real gesture bursts, stationary frames and effective display periods. Add a histogram only if tails differ. |
-| **Now · flame and differential graphs** | `profile`, `profile:sampler`, `performance:compare` and searchable `timeline.html` | Use self vs inclusive counts and equal workloads. Inspect paths that moved too. No new graph engine. |
-| **Now · timeline and critical path** | Diagnostic capture IDs, publication and adoption markers, sequence joins, CPU and Metal lanes | Verify the new markers on hardware. Join only calibrated clocks. Show uncertainty and missing spans. Never add nested durations. |
-| **Now · refresh-aligned [FlameScope](https://github.com/Netflix/flamescope)** | Heatmaps, scoped stacks and paired recordings | Pool comparable refreshes when samples are sparse. Check clock alignment and compare outliers separately. |
-| **Conditional · call graph** | Self and inclusive sample rankings with expandable callers | Add a graph only if caller lists cannot distinguish the paths. Samples are not invocation counts. |
-| **Conditional · allocation lifetime and memory trends** | Scoped allocator counts, `profile:names`, `profile:combined`, `memory`, `bench:visible` | Follow creation through replacement/drop, capacity growth, eviction and native/Metal lifetimes. Plot RSS and footprint separately after warmup, at 10 min, 1 h and 8 h; repeat after churn. Investigate sustained growth or >5 MB retained. Fewer allocations already lost on CPU in [experiment 5](EXPERIMENTS.md). |
-| **Conditional · load scaling / scatter** | Process counts, per-capture units, fixed invented rows | If workload drift confounds results, plot paired per-run process volume vs CPU or allocations. Do not divide whole-app cost by rows and call it process cost. |
-| **Conditional · off-CPU and energy** | Sampled running stacks, wait classifications and `bench` | If latency rises without CPU, inspect waits, drawable availability and scheduler traces in Instruments. Measure wakeups and energy separately on AC/battery, visible, hidden and actually paused. No power inference from CPU or headless tests. |
-| **Release gates, not new charts** | `check`, `check:lifecycle`, `agent:all`, `bench:visible`, [walkthrough](PLAN.md#native-walkthrough) | Check signed release size and cold start to usable rows, per-view idle, search to paint, actual gestures, zoom, VoiceOver, resume, accuracy and shutdown. Mark untested cases unknown. |
+| Stack sampling | Which functions were on the CPU stack at sample time | ✅ Implemented |
+| Flame graphs | Which call paths account for the most samples | ✅ Implemented |
+| Differential flame graphs | Which paths gained or lost samples between builds | ✅ Implemented |
+| Self and inclusive profiling | Samples at a function’s leaf versus anywhere in its call chain | ✅ Implemented |
+| Caller analysis | Which callers contribute to a hot function | ✅ Implemented |
+| Timeline visualization | When operations occur and overlap | ✅ Implemented |
+| FlameScope | Where brief bursts occur in a recording | ✅ Implemented |
+| Refresh-aligned FlameScope | Which bursts recur around each process capture | ✅ Implemented |
+| Scoped flame graphs | Which stacks were sampled in a selected time range | ✅ Implemented |
+| Frame-level profiling | Where one frame spent time from redraw to presentation | ✅ Implemented |
+| Paired recording analysis | How two independent recordings differ side by side | ✅ Implemented |
+| Frame interval and tail analysis | Which gaps average FPS hides | ✅ Implemented |
+| CPU/GPU correlation | How CPU submissions relate to GPU execution | 🟡 [Native validation incomplete](#1-cpugpu-correlation) |
+| Critical-path analysis | Which dependencies delayed a presentation | 🟡 [Partial](#2-critical-path-analysis) |
+| Fixed-work benchmarking | Whether the same operations cost less | ✅ Implemented |
+| Allocation profiling | How many Rust allocations and requested bytes a scope produces | ✅ Implemented |
+| Allocation lifetime analysis | How long memory remains allocated and who releases it | ⚪ [Planned](#3-allocation-lifetime-analysis) |
+| Call graphs | How different paths reach the same functions | 🟡 [Caller rankings only](#4-call-graphs) |
+| Scatter plots | How cost varies with workload size | ⚪ [Planned](#5-scatter-plots) |
+| Off-CPU profiling | When threads are blocked or ready but not running | 🟡 [Wait classification only](#6-off-cpu-profiling) |
+| Energy profiling | How much energy a workload consumes | ⚪ [Planned](#7-energy-profiling) |
+| Performance snapshots | Before-and-after costs, run conditions and build identity | ✅ Implemented |
+| Machine-readable performance evidence | Which observations support each follow-up test | ✅ Implemented |
+
+## Agent plan for the seven gaps
+
+Work on **one assigned gap per PR**. Start with 1 before 2. The others are independent. If the required workload, permissions or hardware are unavailable, report the blocker to the PM and leave the status unchanged. This list is not an assignment.
+
+1. State the question, control, expected signal and what would disprove it. Reproduce the symptom before adding a view. If the existing report answers the question, show the evidence and stop.
+2. Extend the nearest tool under [scripts/profile](../scripts/profile/) or [scripts/scroll](../scripts/scroll/). Keep collection diagnostic-only and replay offline. Preserve raw inputs and old recordings. Add an invented positive case and a missing or ambiguous case; missing evidence must stay unknown.
+3. Run `bun test scripts/profile scripts/scroll` and replay an older recording. For a new probe, run the [measurement protocol](PLAN.md#measurement-protocol) in an exclusive window. Compare against a no-probe control to quantify overhead. Do not mix traced and untraced costs.
+4. Hand off the revision, commands, workload, accepted and rejected runs, per-run results, limitations and the decision the measurement supports. Share invented examples only. Update the table and [tool guide](#tool-guide) when the acceptance test passes; otherwise leave the gap open. The PM assigns the next iteration.
+
+### 1. CPU/GPU correlation
+
+Repeat `scroll:frames -- metal` on a focused, uncovered window. In `native.ts` and the timeline, match submissions to execution by process and command buffer ID. Check both clock markers, report uncertainty and keep queue wait separate from GPU execution.
+
+**Pass:** verify a matched buffer against Instruments on a real Mac. A missing buffer, reused ID with ambiguous timing or failed alignment must not produce an attributed duration.
+
+### 2. Critical-path analysis
+
+Use the validated clocks from 1. Follow a capture through publication, UI adoption, redraw, submission and presentation in `frames.ts` and the timeline. Use capture and frame IDs, not nearest timestamps. Show skipped snapshots, outstanding earlier work and unobserved spans.
+
+**Pass:** on live and paused traces, follow one refresh and one unrelated late frame. A skipped capture must not inherit the next frame. Show only demonstrated dependencies; never sum nested or parallel stages.
+
+### 3. Allocation lifetime analysis
+
+Extend the [allocation experiments](EXPERIMENTS.md) with a diagnostic that tracks one owner from creation through replacement and drop. Replay growth, shrinkage and eviction with invented rows. Report outstanding bytes separately from allocation volume, RSS and footprint.
+
+**Pass:** reconcile known allocations, reallocations and frees, including one deliberately retained object. Check post-warmup trends at 10 minutes, 1 hour and 8 hours on hardware before drawing long-term conclusions.
+
+### 4. Call graphs
+
+When caller rankings cannot explain a shared hot leaf, derive caller → callee edges from the selected stacks in `stacks.ts`. Show edge sample counts and self counts, not inferred invocation counts.
+
+**Pass:** replay two callers sharing one leaf plus a recursive path. Count each distinct edge at most once per sample. Verify counts against the selected raw stacks and preserve the existing rankings.
+
+### 5. Scatter plots
+
+Use the existing fixed-work fixtures at multiple row counts. Plot one measured run per point with row count on the horizontal axis and one cost with units on the vertical axis. Distinguish baseline and candidate. Keep live workload data separate.
+
+**Pass:** reproduce the plotted coordinates from the raw records, retain repeated sizes and outliers, and report omitted points with missing values. Compare like sizes rather than dividing whole-app CPU by row count.
+
+### 6. Off-CPU profiling
+
+Start with the wait classifications in `stacks.ts`. Inspect a scheduler trace in Instruments for a slow frame with little CPU work. Align blocked, runnable and executing intervals to the frame. Do not convert wait samples into elapsed time.
+
+**Pass:** distinguish a controlled blocked interval from runnable delay using scheduler events. A capture without scheduler data must show unknown duration, not zero or a guessed cause.
+
+### 7. Energy profiling
+
+Use a supported native power instrument alongside the visible benchmark protocol, not CPU percentage as a proxy. Record measurement scope, units, duration and background load. Compare live, paused and hidden states separately, with AC and battery in separate groups.
+
+**Pass:** repeat matched runs and report ranges against an idle-system control. Distinguish machine-wide readings from app attribution. If only a relative energy score is available, label it as such and leave joules unknown.
 
 **Stop rule:** if the problem does not repeat outside tracing, retain the simpler implementation. If it does, change one owner, confirm both the mechanism and the user-visible outcome on the release, publish ranges and rejected alternatives. Build only the next missing measurement.
 
@@ -198,3 +273,17 @@ Use the existing TypeScript/Bun probes, static HTML and inline SVG. No profiler 
 - Check accessibility, input latency, memory growth and energy before merging.
 - Keep only changes that preserve behavior and improve the measured outcome.
 - Publish the evidence, remaining risks and rejected experiments together.
+
+## Tool guide
+
+Pick the question first. Run the named tasks with `mise run`. Start with the smallest measurement that could change the decision.
+
+| Question | Tool and output | How to read it |
+|---|---|---|
+| Did idle cost change? | `performance:snapshot -- baseline`, then `performance:snapshot -- candidate` on the other revision; `performance:compare` → `target/performance/comparison/report.html` | Check workload counts, warnings, medians and ranges before reading the differential flame graph. Red means more samples, not necessarily more time. |
+| Did scrolling improve? | `scroll:frames -- script` on each build, then `performance:view -- <run-directory>` → `performance.html` and `performance.json` | Alternate launch order. Compare at least three launches per condition. Report median, p95, p99, maximum and gaps >33 ms per run. Separate presentations from movements and real gestures from scripts. |
+| What ran during the hitch? | `scroll:frames -- trace`, then `performance:scope -- <run-A> [run-B]` → single or paired FlameScope | Select the frame, check eligible samples, then inspect callers. Align by refresh to find recurring bursts. A narrow or empty selection may have too little evidence. |
+| Was it the GPU or a wait? | `scroll:frames -- metal` → native trace and timeline | Inspect neighboring buffers and presentation times. Reject incomplete traces. A short GPU interval does not rule out a long wait. |
+| Did we actually do less work? | `scroll:work`, `agent:refresh` and `profile:combined` | Hold row count, updates and movement fixed. Compare CPU, builds and allocations. Headless results cannot establish presentation rate or energy. |
+
+**Decision:** reproduce the change on the uninstrumented release. Verify correctness, responsiveness and resource budgets before merging. Reject or revise regressions. If the result is inconclusive, repeat or keep the simpler implementation. Use the unresolved difference as the next hypothesis.
