@@ -44,6 +44,11 @@ description = "Compare five name representations on synthetic rows; --live adds 
 env = { MACOSX_DEPLOYMENT_TARGET = "15.0" }
 run = "bun scripts/profile/names.ts"
 
+[tasks."profile:lifetimes"]
+description = "Replay invented snapshot ownership and optionally sample memory for 10, 60 or 480 minutes"
+env = { MACOSX_DEPLOYMENT_TARGET = "15.0" }
+run = "bun scripts/profile/lifetimes.ts"
+
 [tasks."profile:combined"]
 description = "Compare packed names and memoized rows together against the current sampler and Rune table"
 run = "bun scripts/profile/names.ts --combined"
