@@ -85,7 +85,7 @@ Use the existing TypeScript/Bun probes, static HTML and inline SVG. No profiler 
 | Fixed-work benchmarking | Whether the same operations cost less | ✅ Implemented |
 | Allocation profiling | How many Rust allocations and requested bytes a scope produces | ✅ Implemented |
 | Allocation lifetime analysis | What survives replacement, eviction and release | 🟡 [Snapshot replay; soak pending](#3-allocation-lifetime-analysis) |
-| Call graphs | How different paths reach the same functions | 🟡 [Caller rankings only](#4-call-graphs) |
+| Call graphs | How different paths reach the same functions | ✅ [Scoped call graphs](#4-call-graphs) |
 | Scatter plots | How cost varies with workload size | ⚪ [Planned](#5-scatter-plots) |
 | Off-CPU profiling | When threads are blocked or ready but not running | 🟡 [Wait classification only](#6-off-cpu-profiling) |
 | Energy profiling | How much energy a workload consumes | ⚪ [Planned](#7-energy-profiling) |
@@ -142,7 +142,9 @@ Run `mise run profile:lifetimes` for the [snapshot ownership replay](EXPERIMENTS
 
 ### 4. Call graphs
 
-When caller rankings cannot explain a shared hot leaf, derive caller → callee edges from the selected stacks in `stacks.ts`. Show edge sample counts and self counts, not inferred invocation counts.
+In `performance:scope`, select a range and thread, then expand a function. `here` means the expanded symbol. Incoming and outgoing arrows show adjacent frames, including recursion. **Self** counts stacks ending at the symbol. **Inclusive** counts stacks containing it. The original caller ranking considers only the outermost occurrence; the graph includes every distinct edge. One stack can contribute to multiple edges, so don't add them or interpret samples as invocation counts.
+
+Verified against independently deduplicated adjacent pairs in raw Time Profiler stacks from [6, 9) seconds, all threads. Live: 1,138 samples / 1,455 distinct edges. Paused: 1,012 / 1,319. Legacy live: 884 / 1,240. Both directions and every self count matched. These are replay checks, not a performance comparison. Edges are computed offline only when a function is expanded; capture is unchanged.
 
 **Pass:** replay two callers sharing one leaf plus a recursive path. Count each distinct edge at most once per sample. Verify counts against the selected raw stacks and preserve the existing rankings.
 
