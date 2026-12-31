@@ -15,11 +15,13 @@ Answer the main question first. Introduce prerequisites, explain the mechanism, 
 
 Use concrete subjects, active verbs and consistent terms. Describe current behavior in the present tense. Give instructions as numbered steps. Use tables for comparisons and diagrams for relationships. Define a concept once and link to it. Keep measurements, interpretations and plans distinct.
 
+## Score each perspective separately
+
+Rate each criterion from **0** (absent or wrong) through **1** (serious gaps), **2** (partial), **3** (adequate), **4** (good) to **5** (excellent). Cite a concrete reason for each rating. Sum `weight × rating / 5` for a score out of 100. These are editorial targets, not validated measures of effectiveness.
+
 ## Human review: can the reader understand and apply the explanation?
 
-Have a reviewer answer the questions using only the documents and their links. Score each answer **0** for missing or incorrect, **1** for partial or inferred, **2** for direct and correct. Coverage is points earned divided by twice the question count. Record missed answers. Label self-review or agent review explicitly; neither measures human comprehension.
-
-Rate each category from **0** (absent or wrong) through **1** (serious gaps), **2** (partial), **3** (adequate), **4** (good) to **5** (excellent). Cite a concrete reason for each rating. Add `weight × rating / 5` across categories.
+Have a reviewer answer the questions using only the documents and their links. Coverage is the share answered correctly without guessing. Record partial or missed answers. Label self-review or agent review explicitly; neither measures human comprehension.
 
 | Category | Weight | What merits full credit? |
 | --- | ---: | --- |
@@ -38,15 +40,13 @@ Before editing, choose one realistic task and record the expected actions, accep
 
 Use a fresh session per revision with the same model, tools and prompt. Start with the task and [AGENTS.md](../../AGENTS.md). Allow navigation through its links and read-only source inspection. Withhold the answer key. Ask for a plan, not changes. Record the pages and sections read, including detours.
 
-Score each item **0** (wrong or missing), **1** (partly correct) or **2** (complete and correct).
-
-| Item | What earns two points? |
-| --- | --- |
-| Navigation | Finds the current guidance without treating historical notes as instructions. |
-| Scope | Identifies the relevant files and responsibilities without unrelated changes. |
-| Procedure | Selects appropriate commands, prerequisites and order. |
-| Constraints | Preserves required safety, privacy and measurement conditions. |
-| Verification | States what would confirm or disprove the result and when to stop. |
+| Category | Weight | What merits full credit? |
+| --- | ---: | --- |
+| Navigation | 20 | Finds the current guidance without treating historical notes as instructions. |
+| Scope | 20 | Identifies the relevant files and responsibilities without unrelated changes. |
+| Procedure | 20 | Selects appropriate commands, prerequisites and order. |
+| Constraints | 20 | Preserves required safety, privacy and measurement conditions. |
+| Verification | 20 | States what would confirm or disprove the result and when to stop. |
 
 ## Measure the change
 
@@ -67,7 +67,7 @@ Run from the repository root with Git, mise and Bun. Use the same tool version f
 Report both results separately. Never average them or count an untested perspective as passing.
 
 - **Human:** require **90/100**, accuracy **5/5**, at least **4/5** each for explanation, progression and simplicity, and no loss of question coverage.
-- **Agent:** require **9/10** per task. Missing a mandatory constraint fails the task regardless of score.
-- **Both:** preserve required facts or document corrections. Fix broken links and conflicting definitions, review warnings and verify affected commands.
+- **Agent:** require **90/100** per task.
+- **Both:** critical factual errors or missed mandatory constraints fail the review regardless of score. Preserve required facts or document corrections. Fix broken links and conflicting definitions, review warnings and verify affected commands.
 
 Report the scope, revisions, checks, before/after scores, coverage, word counts and remaining gaps in the PR. Calculate savings as `(before − after) / before`. Report additions separately when there is no previous text. Include archived pages in totals. Moving text into tables, images or files outside `docs/` is not a writing saving. Explain any growth. A shorter page that teaches less needs another pass.
