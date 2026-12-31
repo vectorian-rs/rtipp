@@ -4,6 +4,10 @@
 
 ## Fast feedback
 
+Before editing, check [previous experiments](EXPERIMENTS.md) and open PRs. Rank plausible opportunities by evidence and expected user benefit. For each, state the mechanism, competing explanation, trade-off and smallest test that could distinguish them. Leave unsupported speedup estimates unknown. [Verify activation](PLAN.md#measurement-protocol) before judging the result.
+
+Read the JSON summary first, then relevant metrics, selected stacks and only then the full trace. Stop when the evidence answers the question.
+
 Before editing, name one symptom, the case that should change, the mechanism and a case that must not regress. For example: “Avoid rebuilding visible rows on offscreen updates (R4); expect fewer row builds and less UI CPU without stale cells on R5 or slower scrolling.” Run the unchanged tree once for context, then run after each edit.
 
 ```sh
@@ -43,6 +47,13 @@ Read one row across. Each circle (A) or square (B) is one launch, not one lap. C
 The diagram shows the deeper investigation workflow. Select only the evidence needed for the hypothesis. The unified dashboard is a mockup with invented numbers. Today, [snapshot comparisons](RENDERING.md#native-performance-snapshots), frame reports and FlameScope are separate offline views.
 
 [Technique status](#performance-techniques) · [Agent plan](#agent-plan) · [Tool guide](#tool-guide)
+
+## Compare CPU stacks
+
+- **Idle:** [record matched snapshots](RENDERING.md#native-performance-snapshots), run `mise run performance:compare` and open `target/performance/comparison/report.html`. Check warnings and repeated launch metrics first. The separate traces supply `stackSummary` in `comparison.json`. Follow the differential flame graph for caller paths and raw count changes.
+- **Scrolling:** run `mise run performance:scope -- A B` with two trace directories. Open `flamescope-pair.html` in A. Check workload, duration and recording mode. The overview covers both whole recordings; select comparable intervals below to investigate a specific hitch.
+
+Bars compare the share of running CPU samples by recorded stack depth and by leaf function. Each chart has its own scale. Depth counts frames including recursion, not execution cost. The eight largest absolute leaf-share changes are in percentage points (B − A). Check counts too: 10 of 100 samples becoming 10 of 50 doubles the share without adding a sample. Neither view attributes native stacks to the headless quick run.
 
 ## Review a recording
 
