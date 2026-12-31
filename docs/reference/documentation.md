@@ -17,7 +17,7 @@ Use concrete subjects, active verbs and consistent terms. Describe current behav
 
 ## Review rubric
 
-Record **Pass**, **Fail** or **Not tested** for each criterion, separately for humans and agents. Cite the answer or action that supports each finding. Neither perspective substitutes for the other.
+Record each criterion separately for human readers and agents. Cite the answers or actions. **Fail** if any required answer is wrong or missing, or a required constraint is violated. **Pass** only if all required checks for that criterion succeed. Otherwise record **Not tested**. Keep the author’s self-review separate from independent results.
 
 | Criterion | Human: evidence of a pass | Agent: evidence of a pass |
 | --- | --- | --- |
@@ -28,9 +28,9 @@ Record **Pass**, **Fail** or **Not tested** for each criterion, separately for h
 | Application | Chooses the next action and explains why. | Proposes a safe procedure and a way to verify or reject the result. |
 | Uncertainty | Distinguishes evidence from speculation. | Flags missing evidence instead of inventing a result. |
 
-**Human review:** Ask a reader to answer the fixed questions using only the documents and their links. Record where they got stuck. Label self-review explicitly; it does not demonstrate another reader’s comprehension.
+**Independent human review (optional):** Ask readers to answer the fixed questions using only the documents and their links. Record where they got stuck. Use different readers for each version. If a reader sees both, record the order and do not claim improvement.
 
-**Agent review:** Occasionally test a realistic task, especially after navigation changes. Define acceptable actions and constraints in advance. Use fresh sessions with the same model, tools and prompt for both revisions. Provide only the task and AGENTS.md, allow linked reading and source inspection, and ask for a plan. Record detours. A plan does not demonstrate successful execution.
+**Agent probe (optional):** Define a realistic task, acceptable actions and constraints. Withhold the answer key. Ask for a plan starting from the task and AGENTS.md. Allow linked reading and source inspection. Run about three fresh sessions per version with the same model, tools and prompt. Record errors and detours. These trials can expose large defects, not prove improvement or successful execution.
 
 ## Measure the change
 
@@ -48,8 +48,8 @@ Run from the repository root with Git, mise and Bun. Use the same tool version f
 
 ## Accept or revise
 
-Preserve required facts or document corrections. Verify commands, values and units against their sources. Resolve conflicting definitions and any loss of previously supported answers. Run `mise run docs:check` and review warnings.
+Require a **fact inventory** and a labelled **self-review** in the PR. For each required fact, cite its source and where the rewrite preserves or corrects it. Verify commands, values and units. Answer the fixed questions against both versions and apply the rubric to the rewrite. The self-review must pass every applicable criterion. It does not establish independent comprehension or agent performance.
 
-Report the revisions, checks, findings and untested areas in the PR. Fix failures and repeat the affected checks. Optional probes are not merge requirements. Never count an untested result as a pass.
+Run `mise run docs:check`, review warnings and resolve conflicting definitions. Report revisions, findings and untested areas. Independent reviews may be **Not tested**. Fix any failures found and repeat the affected checks before accepting the rewrite.
 
 Report before and after word counts for context only. Include archived pages and identify additions separately. Moving content into tables, images or other files does not reduce the work a reader must do.
