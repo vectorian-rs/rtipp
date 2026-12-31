@@ -86,7 +86,7 @@ Use the existing TypeScript/Bun probes, static HTML and inline SVG. No profiler 
 | Allocation profiling | How many Rust allocations and requested bytes a scope produces | ✅ Implemented |
 | Allocation lifetime analysis | What survives replacement, eviction and release | 🟡 [Snapshot replay; soak pending](#3-allocation-lifetime-analysis) |
 | Call graphs | How different paths reach the same functions | ✅ [Scoped call graphs](#4-call-graphs) |
-| Scatter plots | How cost varies with workload size | ⚪ [Planned](#5-scatter-plots) |
+| Scatter plots | How cost varies with workload size | ✅ [Refresh scaling](#5-scatter-plots) |
 | Off-CPU profiling | When threads are blocked or ready but not running | 🟡 [Wait classification only](#6-off-cpu-profiling) |
 | Energy profiling | How much energy a workload consumes | ⚪ [Planned](#7-energy-profiling) |
 | Performance snapshots | Before-and-after costs, run conditions and build identity | ✅ Implemented |
@@ -150,7 +150,20 @@ Verified against independently deduplicated adjacent pairs in raw Time Profiler 
 
 ### 5. Scatter plots
 
-Use the existing fixed-work fixtures at multiple row counts. Plot one measured run per point with row count on the horizontal axis and one cost with units on the vertical axis. Distinguish baseline and candidate. Keep live workload data separate.
+Run `mise run performance:scatter -- DIRECTORY` to write `scatter.html` beside saved [headless refresh CSVs](../scripts/agent/refresh.md). Each point is one launch’s R6 UI-thread CPU in µs (median of five laps), not five independent launches. Every invented row updates without changing order. The baseline is the legacy key mode, **not** release v0.1.0; the candidate is current keys in the same diagnostic.
+
+For new data, create a fresh directory under `target/`. Save stdout from `mise run agent:refresh -- 700 legacy` as `legacy700.csv` and the matching `current` run as `current700.csv`. Repeat at 100 and 5,000 rows, alternating launch order. Keep repeats as `legacy700-2.csv`, `current700-2.csv`, etc. Keep revision, machine and settings fixed: the old CSVs don’t encode them or the mode. Do not mix live or native runs. The plot checks the filename size against R6 key scans and lists omissions below the chart.
+
+Archived replay, UI-thread CPU in µs:
+
+| Rows | Legacy | Current |
+|---:|---:|---:|
+| 100 | 2,922.8 | 3,147.6 |
+| 700 | 3,090.8 | 2,927.3 |
+| 700, reversed order | 3,043.0 | 3,139.1 |
+| 5,000 | 3,750.4 | 3,479.5 |
+
+All eight WebKit-rendered coordinates matched the CSVs at recorded precision. Two unsized files were omitted. The direction reversed on the 700-row repeat; there is no consistent CPU win here. This offline replay adds no collection hooks.
 
 **Pass:** reproduce the plotted coordinates from the raw records, retain repeated sizes and outliers, and report omitted points with missing values. Compare like sizes rather than dividing whole-app CPU by row count.
 
@@ -307,6 +320,7 @@ Pick the question first. Run the named tasks with `mise run`. Start with the sma
 | Did scrolling improve? | `scroll:frames -- script` on each build, then `performance:view -- <run-directory>` → `performance.html` and `performance.json` | Alternate launch order. Compare at least three launches per condition. Report median, p95, p99, maximum and gaps >33 ms per run. Separate presentations from movements and real gestures from scripts. |
 | What ran during the hitch? | `scroll:frames -- trace`, then `performance:scope -- <run-A> [run-B]` → single or paired FlameScope | Select the frame, check eligible samples, then inspect callers. Align by refresh to find recurring bursts. A narrow or empty selection may have too little evidence. |
 | Was it the GPU or a wait? | `scroll:frames -- metal`, then `performance:scope -- <run-directory>` → [buffer timeline](#1-cpugpu-correlation) | Check match coverage and compare the amber gap with the active GPU lanes. A short GPU interval does not rule out a long wait. |
+| How does refresh CPU vary with row count? | `performance:scatter` → `scatter.html` | Compare R6 launch medians at the same invented size. Check repeats and omissions. |
 | What survives dropping a snapshot? | `profile:lifetimes` → `phases.jsonl` | Compare outstanding requested bytes after eviction and final release. The diagnostic uses invented rows, not the live application. |
 | Did we actually do less work? | `scroll:work`, `agent:refresh` and `profile:combined` | Hold row count, updates and movement fixed. Compare CPU, builds and allocations. Headless results cannot establish presentation rate or energy. |
 
