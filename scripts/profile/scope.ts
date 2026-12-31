@@ -164,9 +164,8 @@ export async function renderScope(paths: string[]) {
   const records = await Promise.all(files.map(recording));
   const template = await Bun.file(`${import.meta.dir}/timeline.html`).text();
   const panel = await Bun.file(`${import.meta.dir}/scope.html`).text();
-  const script = new Bun.Transpiler({ loader: "ts" }).transformSync(
-    await Bun.file(`${import.meta.dir}/scope-client.ts`).text(),
-  );
+  const bundle = await Bun.build({ entrypoints: [join(import.meta.dir, "scope-client.ts")], target: "browser" });
+  const script = await bundle.outputs[0].text();
   const pages = records.map(
     (record) =>
       template

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { prepareProbe } from "../scroll/build";
 import { prepare, renderScope } from "./scope";
 import { interior, scoped, summarize } from "./scope-client";
+import { edges } from "./stacks";
 
 const sample = (us: number, frames = ["main", "paint"], thread = "Main") => ({ at: us * 1000, frames, thread });
 const anchors = [4_000_000, 12_100_000];
@@ -124,6 +125,25 @@ test("guard short redraws, exclude neighboring samples, count recursion once per
     inclusive: 2,
     callers: new Map([["root", 2]]),
   });
+});
+
+test("call graph counts distinct selected edges without changing outermost caller rankings", () => {
+  const selected = scoped([
+    sample(1, ["A", "leaf"]),
+    sample(2, ["B", "leaf"]),
+    sample(3, ["A", "leaf", "leaf", "leaf", "A", "leaf", "end"]),
+    sample(4, ["excluded", "leaf"], "Worker"),
+    sample(5, ["late", "leaf"]),
+  ], [[1000, 5000]], "Main");
+  expect(edges(selected, "leaf")).toEqual({
+    incoming: [["A", 2], ["B", 1], ["leaf", 1]],
+    outgoing: [["leaf", 1], ["A", 1], ["end", 1]],
+  });
+  expect(summarize(selected).rank.find((r) => r.name === "leaf")).toEqual({
+    name: "leaf", self: 2, inclusive: 3, callers: new Map([["A", 2], ["B", 1]]),
+  });
+  expect(edges([sample(1, ["single"])], "single")).toEqual({ incoming: [], outgoing: [] });
+  expect(edges([], "missing")).toEqual({ incoming: [], outgoing: [] });
 });
 
 test("offline CPU-only output escapes symbols; diagnostic patches apply to a temporary copy only", async () => {

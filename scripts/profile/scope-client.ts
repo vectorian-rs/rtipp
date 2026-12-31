@@ -1,3 +1,4 @@
+import { edges } from "./stacks";
 import type { Recording } from "./scope";
 import type { Sample } from "./native";
 
@@ -216,6 +217,12 @@ function explorer({ cpu, metal, scope, provenance: p }: Recording) {
         d.ontoggle = () => {
           if (d.open && d.children.length === 1) {
             d.append(text("pre", r.name));
+            const { incoming, outgoing } = edges(samples, r.name);
+            d.append(text("strong", "Call graph · samples"));
+            for (const [f, n] of incoming) d.append(text("pre", `${n} × ${f} → here`));
+            for (const [f, n] of outgoing) d.append(text("pre", `${n} × here → ${f}`));
+            if (!incoming.length && !outgoing.length) d.append(text("pre", "No adjacent frames"));
+            d.append(text("strong", "Outermost callers"));
             for (const [f, n] of [...r.callers].sort((a, b) => b[1] - a[1])) d.append(text("pre", `${n} × ${f}`));
           }
         };
