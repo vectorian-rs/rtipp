@@ -17,6 +17,10 @@ run = [
   ''',
 ]
 
+[tasks."performance:quick"]
+description = "Unattended v0.1.0 vs working tree: tests and fixed-work refresh/scroll comparison"
+run = ["bun test scripts/profile scripts/scroll", "bun scripts/profile/quick.ts"]
+
 [tasks."performance:snapshot"]
 description = "Record native diagnostic: baseline|candidate [seconds] [runs]"
 env = { MACOSX_DEPLOYMENT_TARGET = "15.0" }
