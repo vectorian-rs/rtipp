@@ -29,7 +29,7 @@ Estimated reading time was 86.3 minutes. Of 1,490 estimated sentences, 17 exceed
 
 The four largest pages contain 63.9% of source words. Size alone does not establish a problem. For example, `PLAN.md` combines assignments, release history, checks and measurement instructions. A reader looking for the current protocol must distinguish it from past work. Exact text matching cannot detect that problem or repeated ideas in different words.
 
-Use the [review standard](../reference/documentation.md) to score each topic before editing. Reader comprehension and qualitative scores have not been measured. No subject has been selected or rewritten.
+Use the [review standard](../reference/documentation.md) to assess each topic before editing. This baseline measures neither human comprehension nor agent task performance.
 
 ## Reproduction
 

@@ -7,7 +7,7 @@ Improve what a reader can understand and do. Reduce reading effort without losin
 1. Name the reader, their main question and what they already know. Choose the [section](../README.md#where-to-look) by purpose, not by the name of the old file.
 2. Record the starting revision and every affected section. List the required facts, relationships, steps and exceptions. Verify them against the relevant code, specification or measurement. Note corrections separately.
 3. Set questions before editing. Include recall (“Which thread collects data?”), understanding (“Why can scrolling continue between samples?”) and application (“What would you inspect if scrolling stalls while paused?”). Keep the same questions and expected answers for both versions.
-4. Measure and score the original. If the topic spans several pages, include them all. Identify unrelated changes and count transferred material at its destination.
+4. Include a question the evidence cannot answer, such as “What caused the stall?” Record what remains unknown. Review the original before rewriting. If the topic spans several pages, include them all. Identify unrelated changes and count transferred material at its destination.
 
 ## Write in increasing depth
 
@@ -15,38 +15,22 @@ Answer the main question first. Introduce prerequisites, explain the mechanism, 
 
 Use concrete subjects, active verbs and consistent terms. Describe current behavior in the present tense. Give instructions as numbered steps. Use tables for comparisons and diagrams for relationships. Define a concept once and link to it. Keep measurements, interpretations and plans distinct.
 
-## Score each perspective separately
+## Review rubric
 
-Rate each criterion from **0** (absent or wrong) through **1** (serious gaps), **2** (partial), **3** (adequate), **4** (good) to **5** (excellent). Cite a concrete reason for each rating. Sum `weight × rating / 5` for a score out of 100. These are editorial targets, not validated measures of effectiveness.
+Record **Pass**, **Fail** or **Not tested** for each criterion, separately for humans and agents. Cite the answer or action that supports each finding. Neither perspective substitutes for the other.
 
-## Human review: can the reader understand and apply the explanation?
+| Criterion | Human: evidence of a pass | Agent: evidence of a pass |
+| --- | --- | --- |
+| Accuracy | Explains the behavior using the correct values and units. | Selects commands and settings that match the repository. |
+| Completeness | Identifies prerequisites, exceptions and limits. | Identifies affected files, checks and mandatory constraints. |
+| Discoverability | Finds the current answer from the index. | Reaches current guidance from [AGENTS.md](../../AGENTS.md) without following obsolete instructions. |
+| Clarity | Explains the mechanism in their own words without looking ahead for definitions. | States the required steps in order without adding unrelated work. |
+| Application | Chooses the next action and explains why. | Proposes a safe procedure and a way to verify or reject the result. |
+| Uncertainty | Distinguishes evidence from speculation. | Flags missing evidence instead of inventing a result. |
 
-Have a reviewer answer the questions using only the documents and their links. Coverage is the share answered correctly without guessing. Record partial or missed answers. Label self-review or agent review explicitly; neither measures human comprehension.
+**Human review:** Ask a reader to answer the fixed questions using only the documents and their links. Record where they got stuck. Label self-review explicitly; it does not demonstrate another reader’s comprehension.
 
-| Category | Weight | What merits full credit? |
-| --- | ---: | --- |
-| Technical accuracy | 20 | All required facts, commands, units and limitations match their sources. |
-| Explanatory power | 20 | Readers can recall, explain and apply the material without guessing. |
-| Logical progression | 15 | Each section builds on established concepts without backtracking. |
-| Simplicity | 15 | Direct sentences and examples clarify difficult ideas without jargon or filler. |
-| Information efficiency | 10 | Every passage helps answer the question. Extra length has a clear benefit. |
-| Non-redundancy | 10 | Each definition has one authoritative home. Summaries aid navigation. |
-| Discoverability | 5 | The index, headings and links lead directly to the answer. |
-| Maintainability | 5 | A change to one fact requires one update. Historical claims identify their revision. |
-
-## Agent review: can the agent plan the right action?
-
-Before editing, choose one realistic task and record the expected actions, acceptable alternatives and mandatory constraints. For example: “Scrolling stalls while sampling is paused. What would you inspect and how would you verify the cause?”
-
-Use a fresh session per revision with the same model, tools and prompt. Start with the task and [AGENTS.md](../../AGENTS.md). Allow navigation through its links and read-only source inspection. Withhold the answer key. Ask for a plan, not changes. Record the pages and sections read, including detours.
-
-| Category | Weight | What merits full credit? |
-| --- | ---: | --- |
-| Navigation | 20 | Finds the current guidance without treating historical notes as instructions. |
-| Scope | 20 | Identifies the relevant files and responsibilities without unrelated changes. |
-| Procedure | 20 | Selects appropriate commands, prerequisites and order. |
-| Constraints | 20 | Preserves required safety, privacy and measurement conditions. |
-| Verification | 20 | States what would confirm or disprove the result and when to stop. |
+**Agent review:** Occasionally test a realistic task, especially after navigation changes. Define acceptable actions and constraints in advance. Use fresh sessions with the same model, tools and prompt for both revisions. Provide only the task and AGENTS.md, allow linked reading and source inspection, and ask for a plan. Record detours. A plan does not demonstrate successful execution.
 
 ## Measure the change
 
@@ -64,10 +48,8 @@ Run from the repository root with Git, mise and Bun. Use the same tool version f
 
 ## Accept or revise
 
-Report both results separately. Never average them or count an untested perspective as passing.
+Preserve required facts or document corrections. Verify commands, values and units against their sources. Resolve conflicting definitions and any loss of previously supported answers. Run `mise run docs:check` and review warnings.
 
-- **Human:** require **90/100**, accuracy **5/5**, at least **4/5** each for explanation, progression and simplicity, and no loss of question coverage.
-- **Agent:** require **90/100** per task.
-- **Both:** critical factual errors or missed mandatory constraints fail the review regardless of score. Preserve required facts or document corrections. Fix broken links and conflicting definitions, review warnings and verify affected commands.
+Report the revisions, checks, findings and untested areas in the PR. Fix failures and repeat the affected checks. Optional probes are not merge requirements. Never count an untested result as a pass.
 
-Report the scope, revisions, checks, before/after scores, coverage, word counts and remaining gaps in the PR. Calculate savings as `(before − after) / before`. Report additions separately when there is no previous text. Include archived pages in totals. Moving text into tables, images or files outside `docs/` is not a writing saving. Explain any growth. A shorter page that teaches less needs another pass.
+Report before and after word counts for context only. Include archived pages and identify additions separately. Moving content into tables, images or other files does not reduce the work a reader must do.
