@@ -104,6 +104,20 @@ test("distinguish disjoint ranges, overlap and controls; refuse mismatched power
   expect(() => compare(a, b)).toThrow();
 });
 
+test("stack summary weights paths by observations and compares shares, not raw sample deltas", () => {
+  const a = fixture("a", [4, 6, 5]), b = fixture("b", [3, 1, 2]);
+  const profile = (names: string[]) => attribution({ metal: trace.metal, cpu: names.map(name => ({
+    ...trace.cpu[0], frames: name === "deep" ? Array(12).fill(name) : [name],
+  })) });
+  a.profile = profile(["old", "deep", "deep", "deep"]);
+  b.profile = profile(["new", "new", "deep", "deep", "deep", "deep", "deep", "deep"]);
+  const s = compare(a, b).stackSummary;
+  expect(s.baseline).toEqual({ samples: 4, p50: 12, p95: 12, max: 12 });
+  expect(s.bins[0]).toEqual({ start: 1, end: 2, a: 1, b: 2 });
+  expect(s.bins.at(-1)).toEqual({ start: 11, end: 12, a: 3, b: 6 });
+  expect(s.leaves.map(r => [r.name, r.deltaPP])).toEqual([["new", 25], ["old", -25], ["deep", 0]]);
+});
+
 test("reports keep removed and new paths, escaped names and zero signed parent deltas", async () => {
   const svg = differential([["root;<old>", 3]], [["root;new", 3]]);
   expect(svg).toContain("&lt;old&gt; · Δ -3");
@@ -115,6 +129,7 @@ test("reports keep removed and new paths, escaped names and zero signed parent d
     await json(`${dir}/candidate/snapshot.json`, fixture("b", [1, 2, 2]));
     const md = await render(dir);
     expect(md).toContain("CALLS OBSERVED");
+    expect(await Bun.file(`${dir}/comparison/report.html`).text()).toContain("Largest self-share differences");
     for (const f of ["report.md", "report.html", "comparison.json", "differential-flame.svg"])
       expect(Bun.file(`${dir}/comparison/${f}`).size).toBeGreaterThan(0);
   } finally {

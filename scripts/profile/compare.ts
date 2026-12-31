@@ -3,6 +3,7 @@ import { mkdirSync } from "node:fs";
 import { spread } from "../usage";
 import { json, root, type Snapshot, version } from "./snapshot";
 import { svg } from "./stacks";
+import { stackChart, stackSummary } from "./stack-summary";
 
 type Run = Snapshot["runs"][number];
 type Ranked = [string, number][];
@@ -160,6 +161,7 @@ export function compare(a: Snapshot, b: Snapshot) {
     context: a.context,
     warnings,
     metrics,
+    stackSummary: stackSummary(a.profile, b.profile),
     subsystems: diff(a.profile.subsystems, b.profile.subsystems),
     self: diff(a.profile.self, b.profile.self),
     inclusive: diff(a.profile.inclusive, b.profile.inclusive),
@@ -219,7 +221,11 @@ export async function render(base: string) {
   await Bun.write(`${dir}/differential-flame.svg`, differential(a.profile.paths, b.profile.paths));
   await Bun.write(
     `${dir}/report.html`,
-    `<!doctype html><meta charset=utf-8><title>rtipp · comparison</title><style>body{font:15px system-ui;margin:3%;color:#e2ebff;background:#121b28}a{color:#74dfcf}td,th{padding:5px 12px;border-bottom:1px solid #485060;overflow-wrap:anywhere}table{width:100%}strong{color:#ffc172}code{word-break:break-all}</style><a href="../baseline/timeline.html">Before timeline</a> · <a href="../candidate/timeline.html">After timeline</a> · <a href="differential-flame.svg">Differential flame</a>${Bun.markdown.html(md, { tables: true, noHtml: true })}`,
+    `<!doctype html><meta charset=utf-8><title>rtipp · comparison</title><style>body{font:15px system-ui;margin:3%;color:#e2ebff;background:#121b28}a{color:#74dfcf}td,th{padding:5px 12px;border-bottom:1px solid #485060;overflow-wrap:anywhere}table{width:100%}strong{color:#ffc172}code{word-break:break-all}</style><a href="../baseline/timeline.html">Before timeline</a> · <a href="../candidate/timeline.html">After timeline</a> · <a href="differential-flame.svg">Differential flame</a> · <a href="comparison.json">JSON</a>
+    <h1>Native snapshot comparison</h1>A · ${c.baseline.revision.slice(0, 9)} → B · ${c.candidate.revision.slice(0, 9)}
+    ${c.warnings.map(w => `<strong> · ${Bun.escapeHTML(w)}</strong>`).join("")}
+    <p>Separate CPU traces. Check the <a href="#metrics">repeated launch metrics</a> before drawing conclusions.</p>
+    ${stackChart(c.stackSummary)}<div id="metrics">${Bun.markdown.html(md, { tables: true, noHtml: true })}</div>`,
   );
   return md;
 }

@@ -173,6 +173,9 @@ test("offline CPU-only output escapes symbols; diagnostic patches apply to a tem
     expect(html).toContain("Refresh FlameScope");
     expect(html).not.toContain("</script><img>");
     expect(html).not.toContain("TRACE_JSON");
+    const pair = await Bun.file(await renderScope([input, input])).text();
+    expect(pair).toContain("Stack depth");
+    expect(pair).not.toContain("</script><img>");
     expect(await Bun.file(input).text()).toBe(raw);
   } finally {
     rmSync(dir, { recursive: true, force: true });

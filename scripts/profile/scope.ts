@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { basename, dirname, join, resolve } from "node:path";
 import { readdirSync } from "node:fs";
 import { correlate, type Trace } from "./native";
+import { stackChart, stackSummary } from "./stack-summary";
+import { attribution } from "./snapshot";
 import { evidence } from "../scroll/frames";
 
 type Run = ReturnType<typeof evidence>;
@@ -181,7 +183,9 @@ export async function renderScope(paths: string[]) {
   const html =
     pages.length === 1
       ? pages[0]
-      : `<!doctype html><meta charset="utf-8"><title>rtipp · A / B</title><style>body{background:#101622;color:white;font:14px system-ui}iframe{width:50%;height:92vh;border:none}</style>A / B · independent clocks and selections. Check provenance, workload, sampling mode and exposure before comparing; no automatic attribution.<br>` +
+      : `<!doctype html><meta charset="utf-8"><title>rtipp · A / B</title><style>body{background:#101622;color:white;font:14px system-ui}iframe{width:50%;height:92vh;border:none}</style>A / B · independent clocks and selections. Check provenance, workload, sampling mode and exposure before comparing; no automatic attribution.
+        <p>A · ${Bun.escapeHTML(records[0].provenance.source)} → B · ${Bun.escapeHTML(records[1].provenance.source)}</p>
+        <details open><summary>Whole recordings · independent of selections below</summary>${stackChart(stackSummary(attribution(records[0]), attribution(records[1])))}</details>` +
         pages.map((p, i) => `<iframe title="${i ? "B" : "A"}" srcdoc="${Bun.escapeHTML(p)}"></iframe>`).join("");
   const dir = /\.(json|html)$/.test(files[0]) ? dirname(files[0]) : files[0];
   const out = join(dir, pages.length === 1 ? "flamescope.html" : "flamescope-pair.html");
