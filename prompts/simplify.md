@@ -4,7 +4,7 @@ Refactor the Rust code to make it easier to understand on first read and safer t
 
 ## Review before editing
 
-1. Read the project guide, specification, and current assignments. Work on the assigned PR branch and stay within the assigned files.
+1. Read the project guide and specification. Follow only the assignment you were given, including its branch and file limits.
 2. Establish a passing baseline with `cargo test --locked`. Report any existing failures before proceeding.
 3. Read each candidate alongside its callers and tests. Search for repeated patterns and check affected fixtures, configuration, exports, and documentation.
 4. For each candidate, identify what makes the code hard to follow, the proposed simplification, its benefit, and its regression risk. Prioritize clear wins. Skip marginal style changes.
