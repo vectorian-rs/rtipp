@@ -42,18 +42,19 @@ export function stackChart(s: ReturnType<typeof stackSummary>) {
     const value = (n: number, total: number) => `${n} · ${(100 * n / total).toFixed(1)}%`;
     return `<td class="bars" aria-hidden="true">${bar(x, a.samples)}${bar(y, b.samples)}</td><td>${value(x, a.samples)}</td><td>${value(y, b.samples)}</td>`;
   }
+  const delta = (n: number) => n && Math.abs(n) < .005 ? n.toExponential(1) : n.toFixed(2);
   const header = `<th>Share</th><th>A</th><th>B</th>`;
   return `<section class="stacks"><style>
 .stacks{background:#182538;color:#e5efff;padding:1em;border-radius:10px;font:14px/1.45 system-ui;font-variant-numeric:tabular-nums;margin:1em 0}
-.stacks h2{margin:0}.stacks h3{margin:.5em 0}.stacks p{margin:.5em 0;color:#c0d0e7}.stacks b{color:#91bdff}.stacks b+b{color:#70e1c4}
+.stacks h2{margin:0}.stacks h3{margin:.5em 0}.stacks p{margin:.5em 0;color:#c0d0e7}.stacks b{color:#91bdff}.stacks b+b{color:#d1b3ff}
 .stacks .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,510px),1fr));gap:2em}.stacks table{width:100%;border-collapse:collapse}
 .stacks td,.stacks th{padding:4px;text-align:right;border-bottom:1px solid #354760;white-space:nowrap}.stacks th:first-child{text-align:left;overflow-wrap:anywhere;white-space:normal;font-weight:500}
-.stacks .bars{width:25%}.stacks .bars span{display:block;height:6px;background:#91bdff}.stacks .bars span+span{background:#70e1c4;margin-top:3px}
+.stacks .shift{color:#ffcb87}.stacks .same{color:#acb9cd}.stacks .bars{width:25%}.stacks .bars span{display:block;height:6px;background:#91bdff}.stacks .bars span+span{background:#d1b3ff;margin-top:3px}
 </style><h2>Where did running CPU samples shift?</h2>
 <p><b>A · ${stats(a)}</b> &nbsp; <b>B · ${stats(b)}</b> · frames per stack: median / p95 / max</p>
-<p>All threads, full traces. Bars show sample share, A above B. Each chart has its own scale. Depth is not cost. A larger share can mean fewer samples elsewhere, not more time here.</p>
+<p>All threads, full traces. Bars show sample share, A above B. Each chart has its own scale. Amber: changed share, performance impact inconclusive. Gray: unchanged share. Depth is not cost. A larger share can mean fewer samples elsewhere, not more time here.</p>
 <div class="grid"><div><h3>Stack depth · 0–${depthMax}%</h3><table><tr><th>Frames</th>${header}</tr>
 ${s.bins.map(r => `<tr><th scope="row">${r.start === r.end ? r.start : `${r.start}–${r.end}`}</th>${pair(r.a, r.b, depthMax)}</tr>`).join("")}</table></div>
 <div><h3>Largest self-share differences · B − A · 0–${leafMax}%</h3><table><tr><th>Leaf function</th>${header}<th>Δ pp</th></tr>
-${s.leaves.map(r => `<tr><th scope="row">${Bun.escapeHTML(r.name)}</th>${pair(r.a, r.b, leafMax)}<td>${r.deltaPP > 0 ? "+" : ""}${r.deltaPP.toFixed(2)}</td></tr>`).join("")}</table></div></div></section>`;
+${s.leaves.map(r => `<tr><th scope="row">${Bun.escapeHTML(r.name)}</th>${pair(r.a, r.b, leafMax)}<td class="${r.deltaPP === 0 ? "same" : "shift"}">${r.deltaPP > 0 ? "+" : ""}${delta(r.deltaPP)}</td></tr>`).join("")}</table></div></div></section>`;
 }

@@ -2,6 +2,14 @@ import { expect, test } from "bun:test";
 import { compare } from "./quick";
 import { dashboard } from "./quick-view";
 
+test("CPU colors distinguish identical ranges from equal medians and overlapping ranges", () => {
+  for (const [b, c, status] of [[7, 9, "positive"], [13, 14, "negative"], [12, 10, "unchanged"], [11, 11, "inconclusive"]] as const) {
+    const results = compare([10, b, c, 12].map(n => `case,cpu,alloc,bytes,row,first,end\nR6,${n},1,2,3,0,13`));
+    const html = dashboard({ head: "abc", dirty: false, rows: 700, files: [], results });
+    expect(html).toContain(`<td class="${status}">${status === "unchanged" ? "No change" : results[0].signal}</td>`);
+  }
+});
+
 test("ABBA pairs the outer controls and reports signed candidate deltas", () => {
   const runs = [10, 7, 9, 12].map(n => `case,cpu,alloc,bytes,row,first,end\nR6,${n},1,${n * 10},3,0,13`);
   expect(compare(runs)).toEqual([{ case: "R6", cpu: [10, 7, 9, 12], signal: "Lower CPU", "base µs": "10–12", "head µs": "7–9",

@@ -27,6 +27,8 @@ Both diagnostics share an incremental Cargo cache separate from release builds, 
 
 ### Read the dashboard and decide
 
+Green means lower CPU, red higher CPU. Gray means identical observed CPU ranges or an unchanged counter, not proof of equivalence. Amber marks overlapping but different ranges, mismatched viewports and changes in counters or stack shares whose performance impact is inconclusive.
+
 Read one row across. Each circle (A) or square (B) is one launch, not one lap. CPU plots share a zero-based scale. The table shows exact launch ranges and signed deltas. The four linked CSVs and `comparison.json` contain the underlying values. Do not add nested stage times, subtract unrelated cases or pick the best of eleven rows after the fact.
 
 | Observation | Next action |
