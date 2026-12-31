@@ -28,6 +28,8 @@ The directories below are the agreed structure. The links point to the current d
 
 ## Adding documentation
 
+Use the [review standard](reference/documentation.md) to plan and assess one topic. The [documentation baseline](evidence/documentation-baseline.md) records the starting measurements.
+
 Move or add one topic at a time. Create its directory with the first page, update this index and fix incoming links in the same change. Give each fact one home and link to it elsewhere.
 
 For example, define a timing metric in **reference**, explain the rendering stages in **explanation**, record a benchmark in **evidence** and link to that result from the **decision** it informed. Keep historical measurements intact when plans change.
