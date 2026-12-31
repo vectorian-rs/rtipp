@@ -105,12 +105,17 @@ export function prepare(trace: Trace, raw?: string, paused = false) {
       (m) => Number.isSafeInteger(m.at) && Number.isSafeInteger(m.ns) && m.ns > 0 && typeof m.stage === "string",
     ),
   );
+  const states = trace.mainStates ?? [];
+  assert(states.every(({ at, ns, state }, i) => Number.isSafeInteger(at) && at >= 0 && Number.isSafeInteger(ns) &&
+    ns > 0 && Number.isSafeInteger(at + ns) && typeof state === "string" && state &&
+    (!i || at >= states[i - 1].at + states[i - 1].ns)), "Invalid or overlapping scheduler intervals");
   const run = raw ? evidence(raw, true, cpu, paused) : null;
   const clock = run?.clock;
   const offset = (clock?.offsetUs ?? 0) * 1000;
   const uncertaintyUs = clock ? Math.max(...clock.offsets.map((t) => Math.abs(t - clock.offsetUs))) : null;
   return {
     cpu: cpu.map((s) => ({ ...s, at: s.at + offset })).sort((a, b) => a.at - b.at),
+    mainStates: states.map((s) => ({ ...s, at: s.at + offset })),
     metal: correlate(metal).map((m) => ({ ...m, at: m.at + offset })),
     scope: {
       clock,
@@ -141,12 +146,12 @@ async function recording(path: string) {
     assert.equal(builds.length, 1, "Keep the unique sibling build settings with this run");
     settings = await Bun.file(join(dirname(dir), builds[0], "settings.json")).json();
     assert(
-      ["trace", "metal", "trace-paused"].includes(settings.mode) && settings.variant === variant,
+      ["trace", "metal", "trace-paused", "scheduler-paused"].includes(settings.mode) && settings.variant === variant,
       "Expected traced scripted motion",
     );
   }
   const hash = (s: string) => new Bun.CryptoHasher("sha256").update(s).digest("hex");
-  const data = prepare(trace, raw, settings?.mode === "trace-paused");
+  const data = prepare(trace, raw, settings?.mode === "trace-paused" || settings?.mode === "scheduler-paused");
   const provenance = {
     source: basename(dirname(dir)) + "/" + basename(dir) + "/" + basename(input.name!),
     traceHash: hash(source),

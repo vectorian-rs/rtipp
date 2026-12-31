@@ -114,7 +114,7 @@ env = { MACOSX_DEPLOYMENT_TARGET = "15.0" }
 run = "bun scripts/scroll/run.ts"
 
 [tasks."scroll:frames"]
-description = "Inspect native frame evidence: gesture | script | trace | trace-paused | metal | compare <double|damage|large>"
+description = "Inspect native frame evidence: gesture | script | trace | trace-paused | scheduler-paused | metal | compare <double|damage|large>"
 env = { MACOSX_DEPLOYMENT_TARGET = "15.0" }
 run = "bun scripts/scroll/experiment.ts"
 

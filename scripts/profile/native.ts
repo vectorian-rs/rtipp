@@ -21,13 +21,14 @@ export function correlate(metal: Interval[]): Interval[] {
   });
 }
 
-export type Trace = { cpu: Sample[]; metal: Interval[] };
+export type StateSpan = { at: number; ns: number; state: string };
+export type Trace = { cpu: Sample[]; metal: Interval[]; mainStates?: StateSpan[] };
 const schemas = ["metal-application-command-buffer-submissions", "time-profile", "metal-gpu-intervals"];
 
 // Xcode 26 interleaves definitions and references, including references across tables.
-export function parse(xml: string, pid: number, tables: string[], cpuOnly = false): Trace {
+export function parse(xml: string, pid: number, tables: string[], cpuOnly: boolean | "system" = false): Trace {
   const nodes = xml.split("<node xpath=").slice(1);
-  assert.equal(nodes.length, cpuOnly ? 1 : 3);
+  assert.equal(nodes.length, cpuOnly === "system" ? 2 : cpuOnly ? 1 : 3);
   const values = new Map<string, string>(),
     frames = new Map<string, string>(),
     stacks = new Map<string, string[]>();
@@ -82,6 +83,14 @@ export function parse(xml: string, pid: number, tables: string[], cpuOnly = fals
     };
   });
   assert(cpu.length && cpu.every((r) => Number.isSafeInteger(r.at)), "Incomplete native trace");
+  if (cpuOnly === "system") {
+    assert(main, "Missing target main thread");
+    const mainStates = rows("thread-state").filter((r) => id(r, "thread") === main).map((r) => ({
+      at: Number(value(r, "start-time")), ns: Number(value(r, "duration")), state: value(r, "thread-state"),
+    }));
+    assert(mainStates.length, "No target scheduler events");
+    return { cpu, metal: [], mainStates };
+  }
   if (cpuOnly) return { cpu, metal: [] };
   const interval = (r: string, stage: string) => ({
     at: Number(value(r, "start-time")),
@@ -104,7 +113,8 @@ export function parse(xml: string, pid: number, tables: string[], cpuOnly = fals
   return { cpu, metal };
 }
 
-export async function native(dir: string, pid: number, seconds: number, cpuProbe?: string, symbol = "rtipp_performance::") {
+export async function native(dir: string, pid: number, seconds: number, cpuProbe?: string, symbol = "rtipp_performance::", system = false) {
+  assert(!system || cpuProbe, "System Trace requires a CPU probe symbol");
   const file = `${dir}/native.trace`,
     xml = `${dir}/lanes.xml`;
   const proc = Bun.spawn(
@@ -114,7 +124,7 @@ export async function native(dir: string, pid: number, seconds: number, cpuProbe
       "record",
       "--template",
       ...(cpuProbe ? [] : ["Metal System Trace", "--instrument"]),
-      "Time Profiler",
+      system ? "System Trace" : "Time Profiler",
       "--attach",
       String(pid),
       "--time-limit",
@@ -130,11 +140,12 @@ export async function native(dir: string, pid: number, seconds: number, cpuProbe
   const toc = read(...cmd, "--toc");
   assert(toc);
   const tables = [...toc.matchAll(/<table [^>]*schema="([^"]+)"/g)].map((m) => m[1]);
-  const selected = cpuProbe ? [schemas[1]] : schemas;
+  const selected = system ? [schemas[1], "thread-state"] : cpuProbe ? [schemas[1]] : schemas;
+  assert(selected.every((s) => tables.includes(s)), "Missing Instruments table");
   const path = `/trace-toc/run[@number="1"]/data/table[${selected.map((s) => `@schema="${s}"`).join(" or ")}]`;
   try {
     assert(Bun.spawnSync([...cmd, "--xpath", path, "--output", xml], { stderr: "inherit" }).success);
-    const trace = parse(readFileSync(xml, "utf8"), pid, tables, !!cpuProbe);
+    const trace = parse(readFileSync(xml, "utf8"), pid, tables, system ? "system" : !!cpuProbe);
     assert(
       trace.cpu.some((r) => r.frames.some((f) => f.includes(cpuProbe ?? symbol))),
       "Missing application symbols",

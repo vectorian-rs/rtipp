@@ -30,6 +30,11 @@ const trace = parse(xml, 55, tables);
 test("headless CPU trace requires explicit opt-in and does not invent Metal intervals", () => {
   const cpu = xml.split("\n")[1].replace('<process ref="3"/>', '<process id="3"><pid id="4">55</pid></process>');
   expect(parse(cpu, 55, tables, true)).toEqual({ cpu: trace.cpu, metal: [] });
+  const states = `<node xpath='table[4]'><row><thread ref="7"/><process ref="3"/><start-time id="13">5</start-time><duration id="14">4</duration><thread-state ref="8"/></row><row><thread ref="77"/><process ref="3"/></row></node>`;
+  expect(() => parse(cpu, 55, tables, "system")).toThrow();
+  expect(parse(cpu + states, 55, [...tables, "thread-state"], "system").mainStates).toEqual([
+    { at: 5, ns: 4, state: "Running" },
+  ]);
   expect(() => parse(cpu, 55, tables)).toThrow();
   expect(() => parse(cpu, 56, tables, true)).toThrow();
 });

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { prepareProbe } from "../scroll/build";
 import { prepare, renderScope } from "./scope";
-import { interior, scoped, summarize } from "./scope-client";
+import { interior, scheduler, scoped, summarize } from "./scope-client";
 import { edges } from "./stacks";
 
 const sample = (us: number, frames = ["main", "paint"], thread = "Main") => ({ at: us * 1000, frames, thread });
@@ -125,6 +125,22 @@ test("guard short redraws, exclude neighboring samples, count recursion once per
     inclusive: 2,
     callers: new Map([["root", 2]]),
   });
+});
+
+test("main thread scheduler evidence clips boundaries and leaves missing time unknown", () => {
+  const mainStates = [
+    { at: 20, ns: 100, state: "Blocked" },
+    { at: 120, ns: 4, state: "Runnable" },
+    { at: 130, ns: 90, state: "Running" },
+  ];
+  const aligned = prepare({ ...trace, mainStates }, log());
+  const offset = aligned.scope.clock!.offsetUs * 1000;
+  expect(scheduler(aligned.mainStates, offset + 50, offset + 150)).toEqual(new Map([
+    ["Blocked", 70], ["Runnable", 4], ["Running", 20], ["Unknown", 6],
+  ]));
+  expect(scheduler(prepare(trace).mainStates, 50, 150)).toBeNull();
+  expect(scheduler(mainStates, 220, 300)).toBeNull();
+  expect(() => prepare({ ...trace, mainStates: [...mainStates, mainStates[0]] })).toThrow("overlapping");
 });
 
 test("call graph counts distinct selected edges without changing outermost caller rankings", () => {
