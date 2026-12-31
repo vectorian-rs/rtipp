@@ -30,7 +30,7 @@ Record each criterion separately for human readers and agents. Cite the answers 
 
 **Independent human review (optional):** Ask readers to answer the fixed questions using only the documents and their links. Record where they got stuck. Use different readers for each version. If a reader sees both, record the order and do not claim improvement.
 
-**Agent probe (optional):** Define a realistic task, acceptable actions and constraints. Withhold the answer key. Ask for a plan starting from the task and AGENTS.md. Allow linked reading and source inspection. Run about three fresh sessions per version with the same model, tools and prompt. Record errors and detours. These trials can expose large defects, not prove improvement or successful execution.
+**Agent probe (optional):** Define a realistic task, acceptable actions and constraints. Withhold the answer key. Ask for a plan starting from the task and AGENTS.md. Allow linked reading and source inspection. Run about three fresh sessions per version with the same model, tools and prompt. Report every run, including retries. One failed run fails the affected criterion unless you document a cause outside the documentation. Exclude such runs from the assessment, not the report. These trials can expose large defects, not prove improvement or successful execution.
 
 ## Measure the change
 
@@ -44,7 +44,7 @@ Run from the repository root with Git, mise and Bun. Use the same tool version f
 
 **Source words** are whitespace-separated tokens, including Markdown syntax. **Prose** counts paragraph and list text, including inline code and link labels, but not headings, tables, code blocks or image descriptions. English sentence segmentation estimates mean length and the share over 30 words. Reading time assumes 200 prose words per minute. These estimates cannot measure clarity.
 
-`docs:check` follows Markdown links from either README. Repetition means identical rendered paragraphs of at least 12 words after whitespace normalization. Check conceptual duplication, external links, commands and unusual GitHub anchors manually.
+`docs:check` follows Markdown links from either README. It accepts non-ignored untracked files as link targets. Verify that new targets are committed or repeat the check in a clean checkout. Repetition means identical rendered paragraphs of at least 12 words after whitespace normalization. Check conceptual duplication, external links, commands and unusual GitHub anchors manually.
 
 ## Accept or revise
 
