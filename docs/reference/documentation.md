@@ -15,7 +15,7 @@ Answer the main question first. Introduce prerequisites, explain the mechanism, 
 
 Use concrete subjects, active verbs and consistent terms. Describe current behavior in the present tense. Give instructions as numbered steps. Use tables for comparisons and diagrams for relationships. Define a concept once and link to it. Keep measurements, interpretations and plans distinct.
 
-## Judge the result
+## Human review: can the reader understand and apply the explanation?
 
 Have a reviewer answer the questions using only the documents and their links. Score each answer **0** for missing or incorrect, **1** for partial or inferred, **2** for direct and correct. Coverage is points earned divided by twice the question count. Record missed answers. Label self-review or agent review explicitly; neither measures human comprehension.
 
@@ -31,6 +31,22 @@ Rate each category from **0** (absent or wrong) through **1** (serious gaps), **
 | Non-redundancy | 10 | Each definition has one authoritative home. Summaries aid navigation. |
 | Discoverability | 5 | The index, headings and links lead directly to the answer. |
 | Maintainability | 5 | A change to one fact requires one update. Historical claims identify their revision. |
+
+## Agent review: can the agent plan the right action?
+
+Before editing, choose one realistic task and record the expected actions, acceptable alternatives and mandatory constraints. For example: “Scrolling stalls while sampling is paused. What would you inspect and how would you verify the cause?”
+
+Use a fresh session per revision with the same model, tools and prompt. Start with the task and [AGENTS.md](../../AGENTS.md). Allow navigation through its links and read-only source inspection. Withhold the answer key. Ask for a plan, not changes. Record the pages and sections read, including detours.
+
+Score each item **0** (wrong or missing), **1** (partly correct) or **2** (complete and correct).
+
+| Item | What earns two points? |
+| --- | --- |
+| Navigation | Finds the current guidance without treating historical notes as instructions. |
+| Scope | Identifies the relevant files and responsibilities without unrelated changes. |
+| Procedure | Selects appropriate commands, prerequisites and order. |
+| Constraints | Preserves required safety, privacy and measurement conditions. |
+| Verification | States what would confirm or disprove the result and when to stop. |
 
 ## Measure the change
 
@@ -48,6 +64,10 @@ Run from the repository root with Git, mise and Bun. Use the same tool version f
 
 ## Accept or revise
 
-Require **90/100**, accuracy **5/5**, and at least **4/5** each for explanation, progression and simplicity. Preserve every required fact or document its correction. Do not accept reduced question coverage, broken links or conflicting definitions. Review warnings and verify affected commands.
+Report both results separately. Never average them or count an untested perspective as passing.
+
+- **Human:** require **90/100**, accuracy **5/5**, at least **4/5** each for explanation, progression and simplicity, and no loss of question coverage.
+- **Agent:** require **9/10** per task. Missing a mandatory constraint fails the task regardless of score.
+- **Both:** preserve required facts or document corrections. Fix broken links and conflicting definitions, review warnings and verify affected commands.
 
 Report the scope, revisions, checks, before/after scores, coverage, word counts and remaining gaps in the PR. Calculate savings as `(before − after) / before`. Report additions separately when there is no previous text. Include archived pages in totals. Moving text into tables, images or files outside `docs/` is not a writing saving. Explain any growth. A shorter page that teaches less needs another pass.
