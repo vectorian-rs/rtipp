@@ -4,7 +4,14 @@
 
 ## Fast feedback
 
-Run **`mise run performance:quick`** after an edit. No window, administrator prompt, Instruments session or long-running monitor is required. The first build needs the v0.1.0 Git object and locked Rust dependencies.
+Before editing, name one symptom, the case that should change, the mechanism and a case that must not regress. For example: “Avoid rebuilding visible rows on offscreen updates (R4); expect fewer row builds and less UI CPU without stale cells on R5 or slower scrolling.” Run the unchanged tree once for context, then run after each edit.
+
+```sh
+mise run performance:quick
+open target/quick/index.html
+```
+
+Only the first command is needed for automation. No window, administrator prompt, Instruments session or long-running monitor is required. The first build needs the v0.1.0 Git object and locked Rust dependencies. Refresh the browser after each successful task; on failure the index still shows the last completed run. Keep the printed `run-*/performance.html` for a specific comparison.
 
 **Edit → probe tests → build both → replay A B B A → inspect deltas → revise or verify.**
 
@@ -12,7 +19,22 @@ Run **`mise run performance:quick`** after an edit. No window, administrator pro
 - **Only for a question the quick run cannot answer:** replay saved evidence first. Request matched native runs for visible scrolling, sampler cost, GPU or scheduling. Verify promising changes on the uninstrumented release before claiming an improvement. The quick task does not replace correctness or release checks.
 - **Separate investigations, never a dependency of the quick task:** memory soaks, energy studies, extended matrices and interactive traces. An interrupted soak leaves the stability question open, not the next edit blocked.
 
-Both diagnostics share an incremental Cargo cache separate from release builds, with LTO off and 16 codegen units. A successful exit checks the harness and evidence, not a speed threshold. On M1 Max at `be7d3f4`, three warm, unchanged runs including tests took **2.89–2.92 s**. Cold builds and edits cost extra. Both sides had identical `src/`; counts matched across all 33 case comparisons, yet R6 CPU deltas were +126.2, +209.2 and −97.9 µs. Do not select a winner from one run.
+Both diagnostics share an incremental Cargo cache separate from release builds, with LTO off and 16 codegen units. A successful exit checks the harness and evidence, not a speed threshold. The reference stays v0.1.0, **not the previous edit**. To isolate one edit on an already changed tree, retain its before and after reports and compare the candidate columns under matching conditions.
+
+### Read the dashboard and decide
+
+Read one row across. Each circle (A) or square (B) is one launch, not one lap. CPU plots share a zero-based scale. The table shows exact launch ranges and signed deltas. The four linked CSVs and `comparison.json` contain the underlying values. Do not add nested stage times, subtract unrelated cases or pick the best of eleven rows after the fact.
+
+| Observation | Next action |
+|---|---|
+| `Check viewport` or unexpected work | Discard the comparison. The displayed viewport medians differ or are invalid; deltas are null. Restore equivalent input, visible content and scroll positions. Matching bounds alone do not prove correctness. |
+| `Overlap` or direction changes on repeat | No reliable CPU direction. Check the predicted work counters. If the decision matters, repeat unchanged on a quiet machine. Otherwise stop and keep the simpler code. |
+| `Higher CPU` or `Lower CPU` | The two ranges are disjoint, not a significance test. Repeat before acting. Check controls and raw stages: R0–R2 poll/dashboard, R3–R6 row/field, R7–R8 keys/order, R9 and scroll runtime frame. Revise a repeating regression; investigate a repeating improvement. |
+| Fewer builds or allocations but no CPU gain | Verify content, selection and accessibility with `agent:all`. Requested bytes measure allocation volume, not retention. Do not trade correctness or complexity for an isolated counter win. |
+| Repeated signal with the predicted mechanism | Select **one** [tool below](#tool-guide) for the remaining question. For scrolling, run matched untraced scripts first. If slow frames persist, locate them in the timeline, select the same recording and time window in FlameScope, then inspect stacks or GPU/scheduler evidence. Verify on release before accepting. |
+| Symptom outside the harness | Skip irrelevant quick measurements. For sampler, idle, native presentation, energy or long-term memory questions, go directly to the applicable probe. Never wait for an unrelated study. |
+
+**Noise check:** on M1 Max at `bf67be8`, three warm tasks including tests and dashboard generation took **2.986–3.002 s**. Cold builds and edits cost extra. Both sides had identical `src/`. Work counters matched across all 33 comparisons, yet R6 CPU deltas were +84.3, −54.6 and −93.8 µs. The last run alone said `Lower CPU`; the correct decision was **no demonstrated improvement**.
 
 ## Optional investigation
 
@@ -334,6 +356,7 @@ Pick the question first. Run the named tasks with `mise run`. Start with the sma
 
 | Question | Tool and output | How to read it |
 |---|---|---|
+| Did this edit change refresh or scroll work? | `performance:quick` → `target/quick/index.html` | Use the [decision table](#read-the-dashboard-and-decide). Compare matched cases and repeat before escalating. |
 | Did idle cost change? | `performance:snapshot -- baseline`, then `performance:snapshot -- candidate` on the other revision; `performance:compare` → `target/performance/comparison/report.html` | Check workload counts, warnings, medians and ranges before reading the differential flame graph. Red means more samples, not necessarily more time. |
 | Did scrolling improve? | `scroll:frames -- script` on each build, then `performance:view -- <run-directory>` → `performance.html` and `performance.json` | Alternate launch order. Compare at least three launches per condition. Report median, p95, p99, maximum and gaps >33 ms per run. Separate presentations from movements and real gestures from scripts. |
 | What ran during the hitch? | `scroll:frames -- trace`, then `performance:scope -- <run-A> [run-B]` → single or paired FlameScope | Select the frame, check eligible samples, then inspect callers. Align by refresh to find recurring bursts. A narrow or empty selection may have too little evidence. |
