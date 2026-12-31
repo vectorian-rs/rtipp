@@ -21,6 +21,18 @@ run = [
 description = "Unattended v0.1.0 vs working tree: tests and fixed-work refresh/scroll comparison"
 run = ["bun test scripts/profile scripts/scroll", "bun scripts/profile/quick.ts"]
 
+[tasks."docs:check"]
+description = "Check Markdown headings, local links and navigation; flag repeated paragraphs"
+run = ["bun test scripts/docs", "bun scripts/docs/run.ts check"]
+
+[tasks."docs:metrics"]
+description = "Measure Markdown and prose under docs/"
+run = "bun scripts/docs/run.ts metrics"
+
+[tasks."docs:compare"]
+description = "Compare documentation volume with a Git revision"
+run = "bun scripts/docs/run.ts compare"
+
 [tasks."performance:snapshot"]
 description = "Record native diagnostic: baseline|candidate [seconds] [runs]"
 env = { MACOSX_DEPLOYMENT_TARGET = "15.0" }
