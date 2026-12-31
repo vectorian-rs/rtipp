@@ -2,9 +2,23 @@
 
 **Start with a user-visible symptom.** Trace it through measurements to a short list of experiments. A proposed fix needs a control, a predicted change in the suspected mechanism and a better user outcome. A faster kernel call, fewer allocations or a narrower stack alone is not a win.
 
+## Fast feedback
+
+Run **`mise run performance:quick`** after an edit. No window, administrator prompt, Instruments session or long-running monitor is required. The first build needs the v0.1.0 Git object and locked Rust dependencies.
+
+**Edit → probe tests → build both → replay A B B A → inspect deltas → revise or verify.**
+
+- **Every iteration:** compare frozen v0.1.0 source (A) with the working tree (B) using the same current [refresh harness](../scripts/agent/refresh.md), 700 invented rows, R0–R9 and scroll. The table shows both ranges of UI-thread CPU (µs) and candidate-minus-control median deltas for CPU, allocation calls including reallocations, requested bytes and row builds. Each launch summarizes five laps. See `target/quick/run-*/` for four CSVs and `comparison.json`.
+- **Only for a question the quick run cannot answer:** replay saved evidence first. Request matched native runs for visible scrolling, sampler cost, GPU or scheduling. Verify promising changes on the uninstrumented release before claiming an improvement. The quick task does not replace correctness or release checks.
+- **Separate investigations, never a dependency of the quick task:** memory soaks, energy studies, extended matrices and interactive traces. An interrupted soak leaves the stability question open, not the next edit blocked.
+
+Both diagnostics share an incremental Cargo cache separate from release builds, with LTO off and 16 codegen units. A successful exit checks the harness and evidence, not a speed threshold. On M1 Max at `be7d3f4`, three warm, unchanged runs including tests took **2.89–2.92 s**. Cold builds and edits cost extra. Both sides had identical `src/`; counts matched across all 33 case comparisons, yet R6 CPU deltas were +126.2, +209.2 and −97.9 µs. Do not select a winner from one run.
+
+## Optional investigation
+
 ![Performance loop: compare the same work on two builds, inspect differences and verify the outcome before merging.](performance-loop.svg)
 
-The diagram shows the target workflow. The unified dashboard is a mockup with invented numbers. Today, [snapshot comparisons](RENDERING.md#native-performance-snapshots), frame reports and FlameScope are separate offline views.
+The diagram shows the deeper investigation workflow. Select only the evidence needed for the hypothesis. The unified dashboard is a mockup with invented numbers. Today, [snapshot comparisons](RENDERING.md#native-performance-snapshots), frame reports and FlameScope are separate offline views.
 
 [Technique status](#performance-techniques) · [Agent plan](#agent-plan) · [Tool guide](#tool-guide)
 
