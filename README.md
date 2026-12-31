@@ -4,7 +4,7 @@ A read-only process monitor for Apple silicon Macs, written in Rust with [Rune](
 
 The design question was simple: **why should scrolling wait for a process sample, or a scroll gesture trigger another sample?** One worker collects readings every 3, 5 or 10 seconds. The window draws from memory at its own pace. There’s no browser engine, background service or continuous animation loop.
 
-[0.1.1 source release](https://github.com/vectorian-rs/rtipp/releases/tag/v0.1.1) · [Changelog](CHANGELOG.md) · [Measurements and limitations](docs/BASELINE-0.1.0.md)
+[0.1.1 source release](https://github.com/vectorian-rs/rtipp/releases/tag/v0.1.1) · [Documentation](docs/README.md) · [Changelog](CHANGELOG.md) · [Measurements and limitations](docs/BASELINE-0.1.0.md)
 
 ## Run it
 
