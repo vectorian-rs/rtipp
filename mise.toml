@@ -22,6 +22,10 @@ description = "Record native diagnostic: baseline|candidate [seconds] [runs]"
 env = { MACOSX_DEPLOYMENT_TARGET = "15.0" }
 run = "bun scripts/profile/snapshot.ts"
 
+[tasks."performance:scatter"]
+description = "Plot R6 CPU from a directory of headless legacy/current refresh CSVs"
+run = "bun scripts/profile/scatter.ts"
+
 [tasks."performance:scope"]
 description = "Offline refresh FlameScope: run directory or CPU trace [second recording]"
 run = "bun scripts/profile/scope.ts"
