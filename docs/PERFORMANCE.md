@@ -87,7 +87,7 @@ Use the existing TypeScript/Bun probes, static HTML and inline SVG. No profiler 
 | Allocation lifetime analysis | What survives replacement, eviction and release | 🟡 [Snapshot replay; soak pending](#3-allocation-lifetime-analysis) |
 | Call graphs | How different paths reach the same functions | ✅ [Scoped call graphs](#4-call-graphs) |
 | Scatter plots | How cost varies with workload size | ✅ [Refresh scaling](#5-scatter-plots) |
-| Off-CPU profiling | When threads are blocked or ready but not running | 🟡 [Wait classification only](#6-off-cpu-profiling) |
+| Off-CPU profiling | When threads are blocked or ready but not running | 🟡 [Scheduler control verified; frame check pending](#6-off-cpu-profiling) |
 | Energy profiling | How much energy a workload consumes | ⚪ [Planned](#7-energy-profiling) |
 | Performance snapshots | Before-and-after costs, run conditions and build identity | ✅ Implemented |
 | Machine-readable performance evidence | Which observations support each follow-up test | ✅ Implemented |
@@ -169,7 +169,11 @@ All eight WebKit-rendered coordinates matched the CSVs at recorded precision. Tw
 
 ### 6. Off-CPU profiling
 
-Start with the wait classifications in `stacks.ts`. Inspect a scheduler trace in Instruments for a slow frame with little CPU work. Align blocked, runnable and executing intervals to the frame. Do not convert wait samples into elapsed time.
+Use `mise run scroll:frames -- scheduler-paused` in the same exclusive foreground conditions as `trace-paused`, then `mise run performance:scope -- <run-directory>`. The System Trace export supplies `thread-state` intervals and running CPU stacks from the same recording. The selected frame shows main-thread state totals from redraw end to presentation, clipped after clock alignment. Check the anchor half-spread before interpreting short overlaps. These are elapsed intervals, not a breakdown of the presentation gap between successive frames. The main thread can be doing unrelated work or sleeping normally while earlier submissions are outstanding.
+
+`Blocked` is distinct from `Runnable` (ready but not executing) and `Running`. Other Instruments labels, including `Preempted` and `Interrupted`, stay separate. Uncovered time is unknown. A Time Profiler capture alone has no scheduler durations, even if a stack looks like a wait. Do not subtract nested work or infer cause from overlap.
+
+**Control verified, foreground check pending.** M1 Max, macOS 15.7.7, Xcode 26.3. A five-second System Trace of a Bun process alternating 35 ms of busy work and 120 ms of synchronous sleep contained 31 main-thread blocked spans ≥120 ms, each followed by a runnable interval (2.250–762.292 µs). One sequence was 122.367166 ms blocked → 8.542 µs runnable → 17.750 µs running before interruption. The first launch through a tool shim lacked an identifiable target main thread and was excluded. The paused app attempt changed size and lost focus; reject it. WebKit replay of the older paused #510 correctly showed unknown scheduler durations. A valid foreground System Trace and matched tracing-cost check are still needed.
 
 **Pass:** distinguish a controlled blocked interval from runnable delay using scheduler events. A capture without scheduler data must show unknown duration, not zero or a guessed cause.
 
@@ -321,6 +325,7 @@ Pick the question first. Run the named tasks with `mise run`. Start with the sma
 | What ran during the hitch? | `scroll:frames -- trace`, then `performance:scope -- <run-A> [run-B]` → single or paired FlameScope | Select the frame, check eligible samples, then inspect callers. Align by refresh to find recurring bursts. A narrow or empty selection may have too little evidence. |
 | Was it the GPU or a wait? | `scroll:frames -- metal`, then `performance:scope -- <run-directory>` → [buffer timeline](#1-cpugpu-correlation) | Check match coverage and compare the amber gap with the active GPU lanes. A short GPU interval does not rule out a long wait. |
 | How does refresh CPU vary with row count? | `performance:scatter` → `scatter.html` | Compare R6 launch medians at the same invented size. Check repeats and omissions. |
+| Was the main thread blocked or runnable? | `scroll:frames -- scheduler-paused`, then `performance:scope` | Inspect [main-thread states](#6-off-cpu-profiling) in the selected post-redraw window. Missing events are not zero wait. |
 | What survives dropping a snapshot? | `profile:lifetimes` → `phases.jsonl` | Compare outstanding requested bytes after eviction and final release. The diagnostic uses invented rows, not the live application. |
 | Did we actually do less work? | `scroll:work`, `agent:refresh` and `profile:combined` | Hold row count, updates and movement fixed. Compare CPU, builds and allocations. Headless results cannot establish presentation rate or energy. |
 
