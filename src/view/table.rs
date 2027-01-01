@@ -181,9 +181,23 @@ fn reading<T>(value: Option<T>, format: impl FnOnce(T) -> String) -> String {
     value.map_or_else(|| "—".into(), format)
 }
 
-fn field_value(s: &State, r: &Row, column: Column, description: &mut String) -> String {
+fn field_value(
+    s: &State,
+    r: &Row,
+    column: Column,
+    pinned: bool,
+    description: &mut String,
+) -> String {
     let (prefix, value) = match column {
-        Name => ("", r.name.clone()),
+        Name => {
+            let name = r.name.as_str();
+            description.push_str(name);
+            return if pinned {
+                ["★ ", name].concat()
+            } else {
+                name.to_owned()
+            };
+        }
         Pid => (", PID ", r.pid.to_string()),
         Parent => (", parent PID ", r.parent.to_string()),
         Path => (", full path ", s.path(r).unwrap_or("—").to_owned()),
@@ -215,7 +229,7 @@ fn field_value(s: &State, r: &Row, column: Column, description: &mut String) -> 
         Runtime => (", runtime ", reading(r.runtime, duration)),
     };
     description.push_str(prefix);
-    description.push_str(if column != Name && value == "—" {
+    description.push_str(if value == "—" {
         "unavailable"
     } else {
         &value
@@ -255,12 +269,7 @@ fn disclosure(p: &Palette, r: &Row, node: &tree::Node, description: &mut String)
 
 fn process_name(p: &Palette, value: String, pinned: bool, node: Option<&tree::Node>) -> El {
     let branch = node.is_some_and(|n| n.expanded.is_some());
-    let name = if pinned {
-        format!("★ {value}")
-    } else {
-        value
-    };
-    text(name)
+    text(value)
         .font(TextStyle::new(15.0, if branch { 600.0 } else { 450.0 }))
         .color(Color::srgb(if pinned { p.accent } else { p.text }))
 }
@@ -300,7 +309,7 @@ fn process(p: &Palette, s: &State, i: usize) -> El {
         .start
         .is_some_and(|start| s.pins.contains(&(r.pid, start)));
     for (column, _, width, growth) in s.columns() {
-        let value = field_value(s, r, column, &mut description);
+        let value = field_value(s, r, column, pinned, &mut description);
         let mut slot = cell(column, width, growth).h(HEIGHT - 2.0);
         let mut content = match column {
             Path => small(value, p.secondary),

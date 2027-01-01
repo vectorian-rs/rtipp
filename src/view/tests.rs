@@ -257,6 +257,44 @@ fn search_clicks_move_the_caret_within_the_query() {
 }
 
 #[test]
+fn pinned_name_marks_only_the_visible_label() {
+    for tree in [false, true] {
+        for pinned in [false, true] {
+            let mut s = family();
+            s.capture.as_mut().unwrap().rows[0].name = "★ Café".into();
+            s.tree.enabled = tree;
+            if pinned {
+                s.toggle_pin((320, 123));
+            } else {
+                s.reorder();
+            }
+            let mut rt = rune::Runtime::new(s, window, (1160., 740.), rune::Env::new(true, 1.));
+            rt.frame(0.);
+            let elements = rt.elements();
+            let visible = if pinned { "★ ★ Café" } else { "★ Café" };
+            assert!(elements.iter().any(|e| e.text.as_deref() == Some(visible)));
+            let row = elements
+                .iter()
+                .find(|e| e.key.as_deref() == Some("pid-320"))
+                .unwrap();
+            let level = if tree { ", level 1, expanded" } else { "" };
+            let pin = if pinned { ", pinned" } else { "" };
+            let expected = format!(
+                "★ Café{level}, PID 320, status Running, CPU unavailable, CPU time unavailable, threads unavailable, resident memory 0 KiB, runtime unavailable{pin}"
+            );
+            assert_eq!(row.accessible_name.as_deref(), Some(expected.as_str()));
+            if tree {
+                let branch = elements
+                    .iter()
+                    .find(|e| e.key.as_deref() == Some("branch-320"))
+                    .unwrap();
+                assert_eq!(branch.accessible_name.as_deref(), Some("Collapse ★ Café"));
+            }
+        }
+    }
+}
+
+#[test]
 fn tree_keys_and_disclosures() {
     let mut rt = rune::Runtime::new(family(), window, (1160.0, 740.0), rune::Env::new(true, 1.0));
     rt.frame(0.0);
