@@ -56,6 +56,11 @@ description = "Compare five name representations on synthetic rows; --live adds 
 env = { MACOSX_DEPLOYMENT_TARGET = "15.0" }
 run = "bun scripts/profile/names.ts"
 
+[tasks."profile:paths"]
+description = "Analyze executable path redundancy on invented data; --live adds one verified full-path capture"
+env = { MACOSX_DEPLOYMENT_TARGET = "15.0" }
+run = "bun scripts/profile/paths.ts"
+
 [tasks."profile:combined"]
 description = "Compare packed names and memoized rows together against the current sampler and Rune table"
 run = "bun scripts/profile/names.ts --combined"
