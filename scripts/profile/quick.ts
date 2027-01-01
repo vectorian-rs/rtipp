@@ -32,7 +32,10 @@ export function compare(runs: string[]) {
   });
 }
 
-if (import.meta.main) {
+if (import.meta.main && Bun.argv.length > 2) {
+  const { quickRun } = await import("./quick-run");
+  await quickRun(Bun.argv.slice(2));
+} else if (import.meta.main) {
   const start = performance.now();
   const baseline = "74688959d1a2b9ad6f6368fa2590512a2c6514d4";
   const archive = Bun.spawnSync(["git", "archive", baseline, "src", "Cargo.toml", "Cargo.lock"]);

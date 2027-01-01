@@ -42,6 +42,36 @@ Read one row across. Each circle (A) or square (B) is one launch, not one lap. C
 
 **Noise check:** on M1 Max at `bf67be8`, three warm tasks including tests and dashboard generation took **2.986–3.002 s**. Cold builds and edits cost extra. Both sides had identical `src/`. Work counters matched across all 33 comparisons, yet R6 CPU deltas were +84.3, −54.6 and −93.8 µs. The last run alone said `Lower CPU`; the correct decision was **no demonstrated improvement**.
 
+### Compare multiple alternatives
+
+```sh
+mise run performance:quick -- paths
+mise run performance:quick -- paths map sized trie
+mise run performance:quick -- refs v0.1.0 main HEAD
+open target/quick/index.html
+```
+
+The first arm is the control. `refs` builds trusted, locally available commits with the current refresh harness. `paths` compares storage algorithms, not Git revisions. Without arguments the original two-build ABBA task is unchanged. For N arms, the matrix rotates through N starting positions and mirrors each block (2N launches per arm, 2N² total). For paths each launch pairs an uninstrumented thread CPU executable with a separate allocation-counting executable.
+
+Filter by workload or decision and expand a row to inspect every launch. The cards summarize the worst decision, not an average across workloads. Disjoint CPU ranges with an absolute median change of at least **both** 5% and 10 ns (paths) or 1 µs (refresh) trigger a screen. Slower means **Reject** for a universal replacement. Otherwise increased counters mean **Review**, a faster screen means **Retest**, and the rest are **Unresolved**. These thresholds guide triage, not statistical inference. Check absolute cost and repeat before making a decision.
+
+For automation read `target/quick/matrix-*/comparison.json` (`rtipp.quick.matrix.v1`). Check `control`, `workload`, `unit`, `settings` and `refs` before comparing `comparisons[].rows[]`. Each row includes raw values, median, range, CPU delta and percent, increased/decreased counters and decision. `launches` preserves execution order. Unmatched work aborts the run.
+
+#### Path storage screen
+
+[The probe](../scripts/profile/path-work.rs) starts with invented, already verified identity/path pairs. It builds an owned store, reads every full path once and drops the store. A checked warmup verifies all strings and a missing identity. This isolates representation cost; the existing sampler does **not** make a second copy of every verified path. The probe excludes kernel calls, identity verification, sorting, UI rendering and overlapping snapshots. Live requested heap after construction is not RSS. Peak includes temporary indexes and reconstruction scratch; cumulative bytes include full realloc requests.
+
+Three five-arm runs on M1 Max, macOS 15.7.7, AC, low power off, rustc 1.99.1 `-O`, ten launches per arm per run. Below: **700 paths, 35 distinct**, range of run medians for thread CPU, and per-cycle heap deltas versus `map`. The control used 73.6–75.5 µs and retained 88,292 B.
+
+| Arm | CPU (µs) | Δ requested (B) | Δ retained (B) | Δ peak (B) |
+| --- | ---: | ---: | ---: | ---: |
+| Packed arena | 65.1–65.7 | +80,626 | +17,188 | +12,790 |
+| Packed, exact byte and node capacity | 62.7–63.3 | −24,304 | −7,984 | +426 |
+| Interned arena | 84.8–86.1 | −65,002 | −57,692 | −47,162 |
+| Component trie with scratch reconstruction | 268.0–271.5 | −65,328 | −60,124 | −47,482 |
+
+**Keep the current map.** The trie saved only 2,432 B beyond interning here. The exact-sized arena deserves a separate large-batch test: at 2,000 paths (250 distinct), CPU fell 14.2–16.6%, retained bytes fell 41,536 and peak fell 60,608 B. But one path cost 120–122 ns instead of 75–76 ns, with an extra allocation. Sizing presumes the verified set is already available; do not reserve by requested count or assume a second pass is free in the sampler.
+
 ## Optional investigation
 
 ![Performance loop: compare the same work on two builds, inspect differences and verify the outcome before merging.](performance-loop.svg)
