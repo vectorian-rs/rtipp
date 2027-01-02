@@ -1,0 +1,63 @@
+:root { font: 16px/1.45 system-ui, sans-serif; color: #172f40; background: #f3f6f7; font-variant-numeric: tabular-nums }
+* { box-sizing: border-box }
+body { max-width: 68rem; margin: auto; padding: 0 3vw 4rem; overflow-wrap: anywhere }
+header, .impact, .filters { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; justify-content: space-between }
+header { padding: 1.15rem 0; color: #415b6a }
+a { color: #075776; text-underline-offset: .2em }
+section, dialog { margin: 1rem 0; padding: clamp(1rem, 3vw, 2rem); background: white; border: 1px solid #d5dfe2; border-radius: 1rem }
+.decision { margin-top: 0; border-top: 4px solid #08786d }
+h1, h2, h3 { line-height: 1.15; letter-spacing: -.025em; margin: .4em 0 .65em }
+h1 { font-size: clamp(1.55rem, 4vw, 2.45rem); max-width: 34ch }
+h3 { margin-top: 1.2em }
+p { margin: .75em 0 }
+p b { display: inline-block; min-width: 8em }
+.impact { background: #eff6f6; padding: 1rem; border-radius: .65rem }
+.impact strong { display: block; font-size: clamp(1.2rem, 3vw, 1.65rem) }
+small, caption { color: #405969; font-size: .89rem; text-align: left }
+small { display: block; font-weight: normal }
+button, select { font: inherit; max-width: 100%; color: #123d53; background: white; padding: .5em .8em; border: 1px solid #839ca8; border-radius: .45rem; cursor: pointer; overflow-wrap: anywhere }
+button:hover, select:hover { border-color: #003857; box-shadow: inset 0 0 0 1px #003857 }
+.impact button, .close, .point { color: white; background: #153f57 }
+:focus-visible { outline: 3px solid #3148df; outline-offset: 2px }
+details { border-top: 1px solid #dae3e6; margin-top: 1rem; padding-top: .75rem }
+summary { cursor: pointer; font-weight: 600; color: #075776; padding: .25rem 0 }
+.filters { justify-content: start }
+label { font-weight: 600; display: block; max-width: 100%; margin-bottom: .75rem }
+select { display: block; font-weight: 400; margin-top: .3rem }
+.scroll { overflow: auto; padding: .25rem }
+table { width: 100%; border-spacing: 0; table-layout: fixed; text-align: left; font-size: .94rem }
+caption { padding: .6rem 0 }
+th, td { padding: .55rem; border-bottom: 1px solid #dae3e6 }
+.matrix { table-layout: auto }
+.matrix td { padding: .25rem; min-width: 12rem }
+.matrix th { max-width: 16rem; min-width: 7rem }
+.matrix th:first-child { position: sticky; left: 0; background: white; z-index: 1 }
+.matrix button { width: 100%; text-align: left; border-color: #b7c8ce; min-height: 5rem }
+.matrix .current { border-bottom-color: #147d78 }
+.arms { visibility: hidden }
+button:is(:hover, :focus) .arms { visibility: visible }
+@media (hover: none) { .arms { visibility: visible } }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+.plot { text-align: center; font-size: .88rem }
+.plane { position: relative; margin: 1.7rem auto; width: calc(100% - 3.5rem); height: clamp(15rem, 32vw, 24rem); border: 1px solid #bdced5;
+  background: linear-gradient(90deg, transparent 49.85%, #708793 50%, transparent 50.15%), linear-gradient(transparent 49.7%, #708793 50%, transparent 50.3%), linear-gradient(#e0f5ef,#e0f5ef) bottom left / 50% 50% no-repeat }
+.plane i { position: absolute; min-height: 2px; min-width: 2px; background: #075776 }
+.origin { position: absolute; top: 50%; left: 50%; padding: .3rem; max-width: 49% }
+.point { position: absolute; transform: translate(-50%, -50%); min-width: 1.85rem; height: 1.85rem; padding: 0 .25rem; border-radius: 2rem; border: 1px solid white }
+.point.frontier { background: #086357; box-shadow: 0 0 0 2px #086357 }
+.point:is(:hover, :focus) { z-index: 1; background: #102c3c }
+.point.uncertain { border: 2px dashed white; box-shadow: 0 0 0 1px #153f57 }
+dialog { color: inherit; margin: auto; width: min(52rem, 96vw); max-width: 96vw; max-height: 92vh }
+dialog::backdrop { background: #102c3ca8 }
+.close { float: right; position: sticky; top: 0; margin-left: .5rem }
+@media (max-width: 42rem) {
+  header, table { font-size: .86rem }
+  .matrix .other { display: none }
+  .matrix { table-layout: fixed }
+  .matrix th:first-child { width: 31% }
+  th, td, .matrix td { padding: .4rem .18rem; min-width: 0 }
+  .points button, td button, th button { padding: .4rem .25rem }
+  p b { min-width: 0; margin-right: .25rem }
+  .impact { padding: .75rem }
+  .impact button { width: 100% }
+}
