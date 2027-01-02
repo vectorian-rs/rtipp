@@ -42,9 +42,15 @@ async function measure(dir: string, revision: string) {
   const lints = ["-W", "clippy::cognitive_complexity", "-W", "clippy::too_many_lines"];
   const json = await $`cargo clippy --locked --quiet --bin rtipp --no-deps --message-format=json -- ${lints}`
     .cwd(cwd).env(env).text();
-  const tests = await $`cargo test --locked --quiet`.cwd(cwd).env(env).text();
+  const result = await $`cargo test --locked --quiet`.cwd(cwd).env(env).quiet().nothrow();
+  const tests = result.text();
+  if (result.exitCode) {
+    console.error(tests, result.stderr.toString());
+    // A broken baseline must not prevent a fix. Never accept a failing head or build.
+    assert(revision !== end && tests.includes("test result: FAILED."), `Tests failed on ${revision}`);
+  }
   const passed = [...tests.matchAll(/test result: ok\. (\d+) passed/g)];
-  assert(passed.length, "Missing test results");
+  assert(result.exitCode || passed.length, "Missing test results");
   const lines = [];
   for (const path of new Bun.Glob("src/**/*.rs").scanSync({ cwd, absolute: true })) {
     const source = await Bun.file(path).text();
@@ -56,7 +62,7 @@ async function measure(dir: string, revision: string) {
     lengths: scores(json, "too_many_lines"),
     largest: Math.max(...lines),
     total: lines.reduce((sum, n) => sum + n, 0),
-    tests: passed.reduce((sum, match) => sum + Number(match[1]), 0),
+    tests: result.exitCode ? null : passed.reduce((sum, match) => sum + Number(match[1]), 0),
   };
 }
 
@@ -85,7 +91,9 @@ function report(before: Metrics, after: Metrics) {
   const maximum = (metrics: Metrics) => Math.max(...metrics.complexity.map(item => item.score));
   row("Maximum cognitive complexity", maximum(before), maximum(after));
   row("Total Rust source lines", before.total, after.total);
-  row("Passing tests", before.tests, after.tests, true);
+  assert(after.tests !== null);
+  if (before.tests === null) console.log(`| Passing tests | **Base tests failed** | ${after.tests} | Not comparable |`);
+  else row("Passing tests", before.tests, after.tests, true);
 }
 
 const base = Bun.argv[2] ?? "origin/main";
