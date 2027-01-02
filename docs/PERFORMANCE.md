@@ -57,6 +57,38 @@ Filter by workload or decision and expand a row to inspect every launch. The car
 
 For automation read `target/quick/matrix-*/comparison.json` (`rtipp.quick.matrix.v1`). Check `control`, `workload`, `unit`, `settings` and `refs` before comparing `comparisons[].rows[]`. Each row includes raw values, median, range, CPU delta and percent, increased/decreased counters and decision. `launches` preserves execution order. Unmatched work aborts the run.
 
+#### Explore saved decisions
+
+Run `mise run performance:explore -- target/quick/matrix-*` to inspect saved `comparison.json` files without compiling or collecting. Each directory name is a public run ID. Use distinct simple names such as `run-1`; use SHAs rather than slash-containing ref aliases. The default is descriptive: select a workload and metric to explore, not to change the decision. For an explicit decision, define the policy **before measuring**. Example `target/policy.json` for two invented path runs:
+
+```json
+{
+  "primary": {"workload":"large", "metric":"cpu", "unit":"ns", "absolute":10, "percent":5},
+  "guardrails": [{"workload":"one", "metric":"cpu", "unit":"ns", "maxIncrease":10}],
+  "requiredChecks": ["identity"],
+  "checks": [
+    {"run":"run-1", "candidate":"sized", "name":"identity", "passed":true},
+    {"run":"run-2", "candidate":"sized", "name":"identity", "passed":true}
+  ],
+  "weights": {"source":"Invented scenario", "ratesPerSecond":{"empty":0,"one":1,"sparse":0,"shared":0,"distinct":0,"large":1}}
+}
+```
+
+```sh
+mise run performance:explore -- --policy target/policy.json target/quick/run-1 target/quick/run-2
+open target/explorer/performance.html
+```
+
+Use actual matrix directories and check results, not the example attestations. `--out DIR` changes the output directory. The offline page, `decision.md` and `decision.json` (`rtipp.decision.v1`) use the same [report](../scripts/profile/explorer/model.ts). Keep the original inputs and policy. A malformed policy or unreadable file stops generation. Check exclusions even after success. No usable runs produces an exclusions report and a nonzero exit.
+
+- **Read the decision first.** Open a cell or scatter point for paired launches, history and provenance. The lead prioritizes candidates ready for verification, then the lowest primary change. That order cannot override a veto. Lower is better for these metrics. CPU uses ns per path cycle or µs per refresh; memory uses requested bytes, not RSS. Compare counts only for equivalent work.
+- **Check repetitions.** Each execution contributes one candidate median minus control median. The reported change is the median of those differences, not necessarily the difference of displayed arm medians. Percentages use each paired control; a zero control makes the aggregate percentage unavailable. Ranges are observed extrema, not confidence intervals. Laps are not runs. Verify independent collection yourself.
+- **Respect boundaries.** History separates revisions, probes, builds, tracing, hardware, software, power, workloads and metric coverage. Dirty or incomplete provenance and legacy ABBA runs stand alone. Duplicate run IDs or timestamps, missing matrix definitions and mismatched launches are excluded. Never combine cohorts to increase the sample count.
+- **Decide.** Each candidate needs all required checks on every execution and at least two compatible executions, each improving by both thresholds, to warrant matched end-to-end verification. Undeclared checks block advancement. A failed check rejects; one guardrail breach needs review, two reject. Mixed directions need investigation. No result authorizes shipping.
+- **Inspect trade-offs.** The CPU/retained frontier compares observed ranges including the control. Overlapping evidence may leave dominance uncertain. Optional rates must cover every workload, including zeros. Sum rate × paired CPU change in ns/s; sensitivity varies each rate independently by ±50%. Scenarios never waive guardrails.
+
+For code attribution, place sanitized source or an existing standalone FlameScope or timeline under the output directory. Add a policy field such as `"links":[{"run":"run-1","candidate":"sized","workload":"large","label":"Read loop","href":"evidence/source.html#L42","association":"inferred"}]`. Include `scope`, `thread`, `interval`, `unit`, `samples`, `clockUncertainty` and `sourceRevision` when available. Use `recorded` only for an observed association. Local links are checked for containment, not causal relevance or fragment validity. No automatic trace joins or new collectors. Samples are not calls; stack depth is not cost. A CPU gap alone cannot identify I/O. Use matched counters for locality and timed hardware evidence for accelerator claims.
+
 #### Path storage screen
 
 [The probe](../scripts/profile/path-work.rs) starts with invented, already verified identity/path pairs. It builds an owned store, reads every full path once and drops the store. A checked warmup verifies all strings and a missing identity. This isolates representation cost; the existing sampler does **not** make a second copy of every verified path. The probe excludes kernel calls, identity verification, sorting, UI rendering and overlapping snapshots. Live requested heap after construction is not RSS. Peak includes temporary indexes and reconstruction scratch; cumulative bytes include full realloc requests.

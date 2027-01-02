@@ -52,7 +52,12 @@ function link(value: unknown, runs: Execution[]) {
     }
     details.push(`${key}: ${value}`);
   }
-  const evidence: Cell["links"][number] = { run, association, href: path(l.href), label: details.join(" · ") };
+  const evidence: Cell["links"][number] = {
+    run,
+    association,
+    href: path(l.href),
+    label: details.join(" · "),
+  };
   return { candidate, workload, evidence };
 }
 
@@ -146,8 +151,12 @@ function assess(cohort: Cohort, cells: Cell[], options: Options): Recommendation
       if (breaches.length) {
         reject ||= breaches.length >= 2;
         reasons.push(breaches.length >= 2 ? "guardrail-breach" : "guardrail-review");
-        notes.push(
-          `${g.workload} ${g.metric} above +${g.maxIncrease} ${g.unit}: ${breaches.map((p) => p.run).join(", ")}.`,
+        const workload =
+          cohort.title === "Path storage" && cell
+            ? `${cell.work} ${cell.work === "1" ? "path" : "paths"} (${cell.workload})`
+            : g.workload;
+        notes.unshift(
+          `${g.metric === "cpu" ? "CPU" : g.metric} on ${workload} rose by up to ${Number(e.range[1].toPrecision(4))} ${g.unit}; ${breaches.length}/${e.pairs.length} runs exceeded +${g.maxIncrease} ${g.unit}.`,
         );
       }
     }
@@ -164,20 +173,24 @@ function assess(cohort: Cohort, cells: Cell[], options: Options): Recommendation
       )
     )
       reasons.push("below-threshold");
-    const increases: string[] = [];
+    // Compare magnitudes only within the primary metric. Keep other units in the drill-down.
+    let strongest = 0;
+    let objection: Cell | undefined;
     for (const cell of cells) {
-      for (const [key, other] of Object.entries(cell.metrics)) {
-        if (!other || other === effect || other.range[1] <= 0) continue;
-        evidence.add(cell.id);
-        const note = `${cell.workload} ${key} up to +${other.range[1]} ${other.unit}.`;
-        if (key === primary.metric) notes.push(note);
-        else increases.push(note);
+      const other = cell.metrics[primary.metric];
+      if (other && other !== effect && other.range[1] > strongest) {
+        strongest = other.range[1];
+        objection = cell;
       }
     }
-    if (increases.length) notes.push(increases[0]);
-    if (increases.length > 1) notes.push(`See cells for ${increases.length - 1} other increases.`);
+    if (objection) {
+      evidence.add(objection.id);
+      notes.push(
+        `${objection.workload} ${primary.metric} up to +${Number(strongest.toPrecision(4))} ${effect.unit}.`,
+      );
+    }
   }
-  const caveat = notes.join(" ") || "Headless only; end-to-end impact unknown.";
+  const caveat = [notes[0], "Headless only; end-to-end impact unknown."].filter(Boolean).join(" ");
   const ids = evidence.size ? [...evidence] : cells.map((c) => c.id);
   const codes = [...new Set(reasons)];
   if (reject)
@@ -187,7 +200,9 @@ function assess(cohort: Cohort, cells: Cell[], options: Options): Recommendation
       codes,
       ids,
       caveat,
-      "Fix the failed check or guardrail before retesting.",
+      codes.includes("correctness-failed")
+        ? "Fix the failed correctness check before retesting."
+        : `Retest ${candidate} with the control path preserved for the failing workload.`,
     );
   if (!primary)
     return recommendation(
@@ -235,7 +250,8 @@ export function decide(cohort: Cohort, options: Options) {
     for (const run of cohort.runs)
       for (const name of required) {
         const passed = checks.get(`${run.id}:${candidate}:${name}`);
-        run.provenance[`check:${candidate}:${name}`] = passed === undefined ? "missing" : passed ? "pass" : "fail";
+        run.provenance[`check:${candidate}:${name}`] =
+          passed === undefined ? "missing" : passed ? "pass" : "fail";
       }
     const decision = assess(cohort, cells, options);
     decisions.push(decision);
@@ -265,7 +281,10 @@ export function decide(cohort: Cohort, options: Options) {
     }
     if (weights) {
       const rates = weights.ratesPerSecond;
-      if (Object.keys(rates).length !== cells.length || !cells.every((c) => Object.hasOwn(rates, c.workload))) {
+      if (
+        Object.keys(rates).length !== cells.length ||
+        !cells.every((c) => Object.hasOwn(rates, c.workload))
+      ) {
         cohort.limitations.push(
           `Weights unavailable for ${candidate}: specify every workload exactly once, including zero rates.`,
         );
@@ -289,15 +308,37 @@ export function decide(cohort: Cohort, options: Options) {
   else {
     const unanimous = decisions.every((d) => d.action === decisions[0].action);
     const action = unanimous ? decisions[0].action : primary ? "investigate" : "keep-control";
-    const next =
-      decisions.find((d) => d.action === "verify") ?? decisions.find((d) => d.action === action) ?? decisions[0];
+    // Lead with a verification candidate, otherwise the best measured primary change.
+    // This orders the evidence only; it cannot reverse a veto.
+    const delta = (d: Recommendation) =>
+      (primary &&
+        cohort.cells.find((c) => c.id === d.evidence[0] && c.workload === primary.workload)?.metrics[
+          primary.metric
+        ]?.delta) ??
+      Infinity;
+    const ordered = decisions.toSorted(
+      (a, b) => Number(b.action === "verify") - Number(a.action === "verify") || delta(a) - delta(b),
+    );
+    const lead = ordered[0];
+    const candidate = candidates[decisions.indexOf(lead)];
+    let headline = `Keep ${cohort.control}.`;
+    if (unanimous && action === "reject") {
+      const reason = decisions.every((d) => d.reasons.includes("guardrail-breach"))
+        ? "exceeded a guardrail"
+        : "failed a check or guardrail";
+      headline += ` All ${decisions.length} alternatives ${reason}.`;
+    } else if (primary || decisions.some((d) => d.action === "reject")) {
+      if (decisions.length <= 2) headline = [...new Set(ordered.map((d) => d.headline))].join(" ");
+      else if (lead.action === "verify") headline = lead.headline;
+      else if (primary) headline += ` Review ${candidate} first.`;
+    }
     cohort.recommendation = recommendation(
       action,
-      [...new Set(decisions.map((d) => d.headline))].join(" "),
+      headline,
       [...new Set(decisions.flatMap((d) => d.reasons))],
-      decisions.flatMap((d) => d.evidence),
-      decisions.map((d, i) => `${candidates[i]}: ${d.caveat}`).join(" "),
-      next.next,
+      ordered.flatMap((d) => d.evidence),
+      primary ? `${candidate}: ${lead.caveat}` : lead.caveat,
+      lead.next,
     );
   }
   if (primary)

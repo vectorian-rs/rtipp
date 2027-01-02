@@ -1,4 +1,7 @@
 import { expect, test } from "bun:test";
+import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { explore } from "../explore";
 import { buildReport } from "./evidence";
 import { example } from "./example";
 import { markdown } from "./markdown";
@@ -27,10 +30,14 @@ function matrix(day: number, base = 100, candidate = 70, refresh = false, third 
       cpu: [base, candidate, 110][+index],
       counters: (refresh
         ? { alloc: 10, bytes: 800, rows: 4, keys: 700 }
-        : { alloc: 10, free: 10, realloc: 0, bytes: 800, retained: [100, 80, 120][+index], peak: 300 }) as Record<
-        string,
-        number
-      >,
+        : {
+            alloc: 10,
+            free: 10,
+            realloc: 0,
+            bytes: 800,
+            retained: [100, 80, 120][+index],
+            peak: 300,
+          }) as Record<string, number>,
     })),
   }));
   return {
@@ -93,7 +100,12 @@ function abba() {
   };
 }
 const primary = { workload: "large", metric: "cpu", absolute: 10, percent: 5, unit: "ns" };
-const checks = [1, 2, 3].map((i) => ({ run: `run-${i}`, candidate: "sized", name: "identity", passed: true }));
+const checks = [1, 2, 3].map((i) => ({
+  run: `run-${i}`,
+  candidate: "sized",
+  name: "identity",
+  passed: true,
+}));
 const options = { primary, requiredChecks: ["identity"], checks: checks.slice(0, 2) };
 const guardrails = [{ workload: "one", metric: "cpu", unit: "ns", maxIncrease: 10 }];
 const weights = {
@@ -207,7 +219,9 @@ test("no ranking without primary, repeats, checks, units, agreement and material
   const decision = (data = inputs(), policy: unknown = options) =>
     buildReport(data, policy).cohorts[0].recommendation;
   expect(decision(inputs(), {}).reasons).toContain("select-primary");
-  expect(decision([matrix(1)], { ...options, checks: [checks[0]] }).reasons).toContain("insufficient-repeats");
+  expect(decision([matrix(1)], { ...options, checks: [checks[0]] }).reasons).toContain(
+    "insufficient-repeats",
+  );
   expect(decision(inputs(), { ...options, checks: [] }).reasons).toContain("check-missing");
   expect(decision(inputs(), { ...options, primary: { ...primary, unit: "µs" } }).reasons).toContain(
     "primary-unavailable",
@@ -216,9 +230,9 @@ test("no ranking without primary, repeats, checks, units, agreement and material
   expect(decision([matrix(1), matrix(2, 100, 91)]).reasons).toContain("below-threshold");
   expect(decision([matrix(1), matrix(2, 1000, 990)]).reasons).toContain("below-threshold");
   expect(decision().action).toBe("verify");
-  expect(decision(inputs(), { ...options, checks: [checks[0], { ...checks[1], passed: false }] }).action).toBe(
-    "reject",
-  );
+  expect(
+    decision(inputs(), { ...options, checks: [checks[0], { ...checks[1], passed: false }] }).action,
+  ).toBe("reject");
   expect(() => decision(inputs(), { ...options, guardrails: null })).toThrow();
   expect(() => decision(inputs(), { ...options, checks: [...checks.slice(0, 2), checks[0]] })).toThrow();
 });
@@ -231,10 +245,48 @@ test("explicit non-CPU outcomes, optional measurements and unit mismatches fail 
   for (const r of runs)
     for (const launch of r.data.launches) for (const row of launch.cases) delete row.counters.retained;
   expect(buildReport(runs, policy).cohorts[0].recommendation.reasons).toContain("primary-unavailable");
-  const guard = { ...options, guardrails: [{ workload: "large", metric: "retained", unit: "B", maxIncrease: 0 }] };
+  const guard = {
+    ...options,
+    guardrails: [{ workload: "large", metric: "retained", unit: "B", maxIncrease: 0 }],
+  };
   expect(buildReport(runs, guard).cohorts[0].recommendation.reasons).toContain("guardrail-unavailable");
   expect(() => buildReport(runs, { primary: { ...retained, unit: "count" } })).toThrow();
   expect(() => buildReport(runs, { weights: { ...weights, ratesPerSecond: { one: -1 } } })).toThrow();
+});
+
+test("offline exports agree and reject missing or escaping local evidence", async () => {
+  const dir = mkdtempSync(tmpdir() + "/rtipp-explore-");
+  try {
+    const out = dir + "/report";
+    const policy = dir + "/policy.json";
+    const dirs = inputs().map((r) => dir + "/" + r.id);
+    for (const r of inputs()) await Bun.write(dir + "/" + r.id + "/comparison.json", JSON.stringify(r.data));
+    const links = [
+      {
+        run: "run-1",
+        candidate: "sized",
+        workload: "large",
+        label: "Source",
+        href: "source.txt#L1",
+        association: "inferred",
+      },
+    ];
+    await Bun.write(policy, JSON.stringify({ ...options, links }));
+    const args = ["--out", out, "--policy", policy, ...dirs];
+    await expect(explore(args)).rejects.toThrow();
+    symlinkSync(policy, out + "/source.txt");
+    await expect(explore(args)).rejects.toThrow("inside the output directory");
+    rmSync(out + "/source.txt");
+    await Bun.write(out + "/source.txt", "Invented source");
+    const { report, output } = await explore(args);
+    const html = await Bun.file(output).text();
+    expect(JSON.parse(html.split('id="report">')[1].split("</script>")[0])).toEqual(report);
+    expect(await Bun.file(out + "/decision.json").json()).toEqual(report);
+    expect(await Bun.file(out + "/decision.md").text()).toBe(markdown(report));
+    expect(report.cohorts[0].recommendation.action).toBe("verify");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("decisions stay candidate-specific, even when one arm fails correctness", () => {
@@ -248,6 +300,20 @@ test("decisions stay candidate-specific, even when one arm fails correctness", (
   expect(primaryCells.map((cell) => cell.recommendation.action)).toEqual(["verify", "reject"]);
   expect(c.recommendation.headline).toContain("Reject trie");
   expect(c.recommendation.headline).toContain("Verify sized");
+});
+
+test("the summary leads with the largest primary saving but never waives a repeated veto", () => {
+  const runs = [1, 2].map((day) => matrix(day, 100, 70, false, true));
+  for (const run of runs)
+    for (const launch of run.data.launches) {
+      if (launch.arm !== "map") launch.cases[1].cpu = 145;
+      if (launch.arm === "trie") launch.cases[5].cpu = 50;
+    }
+  const c = buildReport(runs, { primary, guardrails }).cohorts[0];
+  expect(c.recommendation.action).toBe("reject");
+  expect(c.recommendation.caveat).toContain("trie: CPU on 1 path (one)");
+  expect(c.cells.find((x) => x.id === c.recommendation.evidence[0])?.candidate).toBe("trie");
+  expect(buildReport(runs).cohorts[0].recommendation.headline).toBe("Keep map.");
 });
 
 test("weighting never overrides guardrails; a single breach blocks, other workloads remain visible", () => {
@@ -317,7 +383,11 @@ test("links are explicit local associations, not telemetry; Markdown carries dec
   expect(() =>
     buildReport(inputs(), { links: [{ ...link, association: "recorded", sourceRevision: baseline }] }),
   ).toThrow();
-  const report = buildReport([...inputs(), { id: "bad", data: null }], { ...options, links: [link], weights });
+  const report = buildReport([...inputs(), { id: "bad", data: null }], {
+    ...options,
+    links: [link],
+    weights,
+  });
   const c = report.cohorts[0],
     d = c.recommendation;
   expect(c.cells[0].links).toEqual([]);

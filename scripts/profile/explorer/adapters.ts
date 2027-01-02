@@ -20,7 +20,9 @@ export function list(value: unknown): unknown[] {
 }
 export function identifier(value: unknown): string {
   requireValid(
-    typeof value === "string" && /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(value) && !(value in Object.prototype),
+    typeof value === "string" &&
+      /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(value) &&
+      !(value in Object.prototype),
     "Unsafe identifier",
   );
   return value;
@@ -189,9 +191,16 @@ function matrix(d: Record<string, unknown>, run: Execution) {
   const pathMode = d.mode === "paths";
   requireValid(pathMode || d.mode === "refs", "Unknown matrix mode");
   requireValid(d.unit === (pathMode ? "ns" : "µs"), "CPU unit mismatch");
+  requireValid(
+    d.control != null && d.launchesPerArm != null && d.workload != null,
+    "Missing matrix control, launch count or workload metadata",
+  );
   const arms = list(d.arms).map(identifier);
   const n = arms.length;
-  requireValid(n >= 2 && new Set(arms).size === n && arms[0] === d.control, "Duplicate arms or invalid control");
+  requireValid(
+    n >= 2 && new Set(arms).size === n && arms[0] === d.control,
+    "Duplicate arms or invalid control",
+  );
   const launches = list(d.launches);
   requireValid(d.launchesPerArm === 2 * n && launches.length === 2 * n * n, "Incomplete matrix launches");
   const refs = list(d.refs).map(revision);
@@ -243,7 +252,10 @@ function matrix(d: Record<string, unknown>, run: Execution) {
       const sample = object(item, ["name", "work", "cpu", "counters"]);
       const name = names[i],
         work = sample.work;
-      requireValid(sample.name === name && typeof work === "string", "Missing, duplicate or reordered workload");
+      requireValid(
+        sample.name === name && typeof work === "string",
+        "Missing, duplicate or reordered workload",
+      );
       if (pathMode) requireValid(work === String(paths.get(name)![0]), "Path work mismatch");
       else {
         const [first, end] = work.split("…").map(Number);
@@ -270,7 +282,11 @@ function matrix(d: Record<string, unknown>, run: Execution) {
         const { alloc, free, retained, peak, bytes } = counts;
         requireValid(
           (free === undefined || alloc === undefined || free === alloc) &&
-            !(Number(retained) > Number(peak) || Number(peak) > Number(bytes) || Number(retained) > Number(bytes)),
+            !(
+              Number(retained) > Number(peak) ||
+              Number(peak) > Number(bytes) ||
+              Number(retained) > Number(bytes)
+            ),
           "Inconsistent path counters",
         );
       }

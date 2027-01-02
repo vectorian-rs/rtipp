@@ -32,8 +32,8 @@ export function client(report: DecisionReport, ui: ReturnType<typeof charts>) {
     const effect = primary && p && get(primary, p.metric);
     return `<section class="decision"><small>${esc(c.title)} · Control: ${esc(c.control)} · ${esc(r.action)}</small>
       <h1>${esc(r.headline)}</h1>
-      ${p && primary && effect ? `<div class="impact"><div>${esc(primary.candidate)} vs ${esc(c.control)} · ${esc(p.workload)} · work ${esc(primary.work)}
-        <strong>${name(p.metric)} ${delta(effect)}</strong>${arms(effect)} · ${effect.pairs.length} independent run${effect.pairs.length === 1 ? "" : "s"}</div>
+      ${p && primary && effect ? `<div class="impact"><div>${esc(primary.candidate)} vs ${esc(c.control)} · ${esc(p.workload)} · ${esc(primary.work)} ${c.title === "Path storage" ? "verified paths" : ""}
+        <strong>${name(p.metric)} ${delta(effect)}</strong>Paired change · arm medians ${arms(effect)} · ${effect.pairs.length} independent run${effect.pairs.length === 1 ? "" : "s"}</div>
         <button data-cell="${c.cells.indexOf(primary)}">Inspect evidence →</button></div>`
         : `<p>${p ? `${esc(p.workload)} · ${name(p.metric)}: no matched primary effect cited.` : "No primary declared. Choose a workload and metric below."}</p>`}
       <p><b>Counterpoint</b> ${esc(r.caveat)}</p><p><b>Next check</b> ${esc(r.next)}</p>
