@@ -42,6 +42,70 @@ Read one row across. Each circle (A) or square (B) is one launch, not one lap. C
 
 **Noise check:** on M1 Max at `bf67be8`, three warm tasks including tests and dashboard generation took **2.986–3.002 s**. Cold builds and edits cost extra. Both sides had identical `src/`. Work counters matched across all 33 comparisons, yet R6 CPU deltas were +84.3, −54.6 and −93.8 µs. The last run alone said `Lower CPU`; the correct decision was **no demonstrated improvement**.
 
+### Compare multiple alternatives
+
+```sh
+mise run performance:quick -- paths
+mise run performance:quick -- paths map sized trie
+mise run performance:quick -- refs v0.1.0 main HEAD
+open target/quick/index.html
+```
+
+The first arm is the control. `refs` builds trusted, locally available commits with the current refresh harness. `paths` compares storage algorithms, not Git revisions. Without arguments the original two-build ABBA task is unchanged. For N arms, the matrix rotates through N starting positions and mirrors each block (2N launches per arm, 2N² total). For paths each launch pairs an uninstrumented thread CPU executable with a separate allocation-counting executable.
+
+Filter by workload or decision and expand a row to inspect every launch. The cards summarize the worst decision, not an average across workloads. Disjoint CPU ranges with an absolute median change of at least **both** 5% and 10 ns (paths) or 1 µs (refresh) trigger a screen. Slower means **Reject** for a universal replacement. Otherwise increased counters mean **Review**, a faster screen means **Retest**, and the rest are **Unresolved**. These thresholds guide triage, not statistical inference. Check absolute cost and repeat before making a decision.
+
+For automation read `target/quick/matrix-*/comparison.json` (`rtipp.quick.matrix.v1`). Check `control`, `workload`, `unit`, `settings` and `refs` before comparing `comparisons[].rows[]`. Each row includes raw values, median, range, CPU delta and percent, increased/decreased counters and decision. `launches` preserves execution order. Unmatched work aborts the run.
+
+#### Explore saved decisions
+
+For layout experiments and usability checks, use the [explorer review rubric](reference/explorer-review.md).
+
+Run `mise run performance:explore -- target/quick/matrix-*` to inspect saved `comparison.json` files without compiling or collecting. Each directory name is a public run ID. Use distinct simple names such as `run-1`; use SHAs rather than slash-containing ref aliases. The default is descriptive: select a workload and metric to explore, not to change the decision. For an explicit decision, define the policy **before measuring**. Example `target/policy.json` for two invented path runs:
+
+```json
+{
+  "primary": {"workload":"large", "metric":"cpu", "unit":"ns", "absolute":10, "percent":5},
+  "guardrails": [{"workload":"one", "metric":"cpu", "unit":"ns", "maxIncrease":10}],
+  "requiredChecks": ["identity"],
+  "checks": [
+    {"run":"run-1", "candidate":"sized", "name":"identity", "passed":true},
+    {"run":"run-2", "candidate":"sized", "name":"identity", "passed":true}
+  ],
+  "weights": {"source":"Invented scenario", "ratesPerSecond":{"empty":0,"one":1,"sparse":0,"shared":0,"distinct":0,"large":1}}
+}
+```
+
+```sh
+mise run performance:explore -- --policy target/policy.json target/quick/run-1 target/quick/run-2
+open target/explorer/performance.html
+```
+
+Use actual matrix directories and check results, not the example attestations. `--out DIR` changes the output directory. The offline page, `decision.md` and `decision.json` (`rtipp.decision.v1`) use the same [report](../scripts/profile/explorer/model.ts). Keep the original inputs and policy. A malformed policy or unreadable file stops generation. Check exclusions even after success. No usable runs produces an exclusions report and a nonzero exit.
+
+- **Read the decision first.** The selected workload shows one row per candidate on a shared zero-centered scale. Dots mark median paired changes, lines span the observed minimum and maximum, and ticks show individual changes for up to eight runs. Large ns values can display in µs. Open a row, matrix cell or scatter point for paired launches in the original units, history and provenance. The lead prioritizes candidates ready for verification, then the lowest primary change. That order cannot override a veto. Lower is better for these metrics. CPU uses ns per path cycle or µs per refresh; memory uses requested bytes, not RSS. Compare counts only for equivalent work.
+- **Check repetitions.** Each execution contributes one candidate median minus control median. The reported change is the median of those differences, not necessarily the difference of displayed arm medians. Percentages use each paired control; a zero control makes the aggregate percentage unavailable. Ranges are observed extrema, not confidence intervals. Laps are not runs. Verify independent collection yourself.
+- **Respect boundaries.** History separates revisions, probes, builds, tracing, hardware, software, power, workloads and metric coverage. Dirty or incomplete provenance and legacy ABBA runs stand alone. Duplicate run IDs or timestamps, missing matrix definitions and mismatched launches are excluded. Never combine cohorts to increase the sample count.
+- **Decide.** Each candidate needs all required checks on every execution and at least two compatible executions, each improving by both thresholds, to warrant matched end-to-end verification. Undeclared checks block advancement. A failed check rejects; one guardrail breach needs review, two reject. Mixed directions need investigation. No result authorizes shipping.
+- **Inspect trade-offs.** The CPU/retained frontier compares observed ranges including the control. Overlapping evidence may leave dominance uncertain. Optional rates must cover every workload, including zeros. Sum rate × paired CPU change in ns/s; sensitivity varies each rate independently by ±50%. Scenarios never waive guardrails.
+
+For code attribution, place sanitized source or an existing standalone FlameScope or timeline under the output directory. Add a policy field such as `"links":[{"run":"run-1","candidate":"sized","workload":"large","label":"Read loop","href":"evidence/source.html#L42","association":"inferred"}]`. Include `scope`, `thread`, `interval`, `unit`, `samples`, `clockUncertainty` and `sourceRevision` when available. Use `recorded` only for an observed association. Local links are checked for containment, not causal relevance or fragment validity. No automatic trace joins or new collectors. Samples are not calls; stack depth is not cost. A CPU gap alone cannot identify I/O. Use matched counters for locality and timed hardware evidence for accelerator claims.
+
+#### Path storage screen
+
+[The probe](../scripts/profile/path-work.rs) starts with invented, already verified identity/path pairs. It builds an owned store, reads every full path once and drops the store. A checked warmup verifies all strings and a missing identity. This isolates representation cost; the existing sampler does **not** make a second copy of every verified path. The probe excludes kernel calls, identity verification, sorting, UI rendering and overlapping snapshots. Live requested heap after construction is not RSS. Peak includes temporary indexes and reconstruction scratch; cumulative bytes include full realloc requests.
+
+Three five-arm runs on M1 Max, macOS 15.7.7, AC, low power off, rustc 1.99.1 `-O`, ten launches per arm per run. Below: **700 paths, 35 distinct**, range of run medians for thread CPU, and per-cycle heap deltas versus `map`. The control used 73.6–75.5 µs and retained 88,292 B.
+
+| Arm | CPU (µs) | Δ requested (B) | Δ retained (B) | Δ peak (B) |
+| --- | ---: | ---: | ---: | ---: |
+| Packed arena | 65.1–65.7 | +80,626 | +17,188 | +12,790 |
+| Packed, exact byte and node capacity | 62.7–63.3 | −24,304 | −7,984 | +426 |
+| Interned arena | 84.8–86.1 | −65,002 | −57,692 | −47,162 |
+| Component trie with scratch reconstruction | 268.0–271.5 | −65,328 | −60,124 | −47,482 |
+
+**Keep the current map.** The trie saved only 2,432 B beyond interning here. The exact-sized arena deserves a separate large-batch test: at 2,000 paths (250 distinct), CPU fell 14.2–16.6%, retained bytes fell 41,536 and peak fell 60,608 B. But one path cost 120–122 ns instead of 75–76 ns, with an extra allocation. Sizing presumes the verified set is already available; do not reserve by requested count or assume a second pass is free in the sampler.
+
 ## Optional investigation
 
 ![Performance loop: compare the same work on two builds, inspect differences and verify the outcome before merging.](performance-loop.svg)

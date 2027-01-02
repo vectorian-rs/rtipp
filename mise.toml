@@ -18,8 +18,12 @@ run = [
 ]
 
 [tasks."performance:quick"]
-description = "Unattended v0.1.0 vs working tree: tests and fixed-work refresh/scroll comparison"
+description = "Quick comparison: default refresh ABBA, paths [arms...] or refs BASE HEAD ..."
 run = ["bun test scripts/profile scripts/scroll", "bun scripts/profile/quick.ts"]
+
+[tasks."performance:explore"]
+description = "Explore saved quick comparisons offline with optional --policy FILE and --out DIR"
+run = "bun scripts/profile/explore.ts"
 
 [tasks."docs:check"]
 description = "Check Markdown headings, local links and navigation; flag repeated paragraphs"
