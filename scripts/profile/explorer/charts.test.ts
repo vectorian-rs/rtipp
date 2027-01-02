@@ -19,6 +19,38 @@ test("no invented relative effect, sign or point at missing measurements", () =>
   expect(ui.scatter(c, "large", "peak")).not.toContain('class="point ');
 });
 
+test("paired ranges share zero and units; only the selected workload contributes", () => {
+  const c = example().cohorts[0];
+  const chart = ui.ranges(c, "cpu", "large");
+  expect(chart.match(/class="track"/g)).toHaveLength(2);
+  expect(chart.match(/<i style=/g)).toHaveLength(6);
+  expect(chart).toContain('-38 µs');
+  expect(chart).toContain('+560 µs');
+  expect(chart).toContain('-38,001 to -37,999 ns');
+  expect(chart).toContain('data-cell="2"');
+  expect(chart).not.toContain('data-cell="1"');
+  expect(chart).toContain('not a confidence interval');
+  const e = c.cells[0].metrics.cpu!;
+  e.delta = 0;
+  e.range = [-100, 100];
+  e.direction = "mixed";
+  e.pairs.forEach((p,i) => p.delta = (i - 1) * 100);
+  c.cells[2].metrics.cpu = null;
+  const mixed = ui.ranges(c, "cpu", "large");
+  expect(mixed).toContain('left:0%;width:100%');
+  expect(mixed).toContain('<em style="left:50%');
+  expect(mixed).toContain('Not measured');
+  expect(mixed.match(/class="track"/g)).toHaveLength(1);
+  e.pairs.forEach(p => p.delta = 0);
+  e.range = [0, 0];
+  e.percent = null;
+  const flat = ui.ranges(c, "cpu", "large");
+  expect(flat).toContain('relative unavailable');
+  expect(flat).toContain('All measured changes are zero');
+  expect(flat).not.toContain('NaN');
+  expect(ui.ranges(c, "peak", "large")).not.toContain('class="track"');
+});
+
 test("keep tied candidates selectable; frontier only on supplied objectives", () => {
   const c = example().cohorts[0];
   c.cells[2].metrics = structuredClone(c.cells[0].metrics);

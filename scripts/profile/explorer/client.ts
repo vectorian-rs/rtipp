@@ -30,14 +30,16 @@ export function client(report: DecisionReport, ui: ReturnType<typeof charts>) {
     const primary = p && r.evidence.map(id => c.cells.find(x => x.id === id && x.workload === p.workload))
       .find(x => x && get(x, p.metric));
     const effect = primary && p && get(primary, p.metric);
-    return `<section class="decision"><small>${esc(c.title)} · Control: ${esc(c.control)} · ${esc(r.action)}</small>
+    return `<section class="decision"><small>${esc(c.title)} · Control: ${esc(c.control)} · ${c.runs.length} independent run${c.runs.length === 1 ? "" : "s"}</small>
       <h1>${esc(r.headline)}</h1>
-      ${p && primary && effect ? `<div class="impact"><div>${esc(primary.candidate)} vs ${esc(c.control)} · ${esc(p.workload)} · ${esc(primary.work)} ${c.title === "Path storage" ? "verified paths" : ""}
-        <strong>${name(p.metric)} ${delta(effect)}</strong>Paired change · arm medians ${arms(effect)} · ${effect.pairs.length} independent run${effect.pairs.length === 1 ? "" : "s"}</div>
-        <button data-cell="${c.cells.indexOf(primary)}">Inspect evidence →</button></div>`
-        : `<p>${p ? `${esc(p.workload)} · ${name(p.metric)}: no matched primary effect cited.` : "No primary declared. Choose a workload and metric below."}</p>`}
-      <p><b>Counterpoint</b> ${esc(r.caveat)}</p><p><b>Next check</b> ${esc(r.next)}</p>
-      ${reasons(c, r)}</section>`;
+      <div class="brief">
+        ${p && primary && effect ? `<div class="impact"><b>Primary effect · ${name(p.metric)}</b>
+          <strong>${ui.display(effect.unit, Math.abs(effect.delta))(effect.delta)} <span>${pct(effect.percent)}</span></strong>
+          ${esc(primary.candidate)} vs ${esc(c.control)} · ${esc(p.workload)} · ${esc(primary.work)} ${c.title === "Path storage" ? "verified paths" : ""}
+          <button data-cell="${c.cells.indexOf(primary)}">Inspect evidence →</button></div>`
+          : `<div><b>Primary effect</b>${p ? `${esc(p.workload)} · ${name(p.metric)}: no matched primary effect cited.` : "No primary declared. Choose a workload and metric below."}</div>`}
+        <div><b>Counterpoint</b> ${esc(r.caveat)}</div><div><b>Next check</b> ${esc(r.next)}</div>
+      </div>${reasons(c, r)}</section>`;
   }
   function weights(c: Cohort) {
     if (!c.weighted.length) return "";
@@ -90,6 +92,17 @@ export function client(report: DecisionReport, ui: ReturnType<typeof charts>) {
       }).join("")}`;
   }
 
+  // Reveal the chosen workload locally, without scrolling the document or moving focus.
+  function revealColumn() {
+    const scroller = main.querySelector<HTMLElement>(".scroll");
+    const column = scroller?.querySelector<HTMLElement>("th.current");
+    if (!scroller || !column) return;
+    const label = scroller.querySelector("th")!.offsetWidth;
+    const left = column.getBoundingClientRect().left - scroller.getBoundingClientRect().left;
+    if (left < label || left + column.offsetWidth > scroller.clientWidth)
+      scroller.scrollLeft += left - label - (scroller.clientWidth - label - column.offsetWidth) / 2;
+  }
+  window.onresize = revealColumn;
   let lastBase: string | undefined;
   function draw() {
     if (dialog.open) dialog.close();
@@ -111,14 +124,15 @@ export function client(report: DecisionReport, ui: ReturnType<typeof charts>) {
       lastBase = base;
       const picker = cohorts.length > 1
         ? select("cohort", "Compatibility cohort", cohorts.map(x => esc(`${x.title} · ${x.id}`)), n) : "";
-      const comparison = metrics.length ? `<section><h2>Compare against ${esc(c.control)}</h2>
-        <div class="filters">${select("workload", "Workload", workloads.map(esc), w)}
-          ${select("metric", "Metric", metrics.map(name), m)}</div>
-        ${m < 0 || w < 0 ? "<p>Select a workload and metric to compare candidates.</p>" : ui.matrix(c, metric, workload)}
+      const comparison = metrics.length ? `<section><div class="filters"><h2>Compare against ${esc(c.control)}</h2>
+        ${select("workload", "Workload", workloads.map(esc), w)}${select("metric", "Metric", metrics.map(name), m)}</div>
+        ${m < 0 || w < 0 ? "<p>Select a workload and metric to compare candidates.</p>" :
+          `${ui.ranges(c, metric, workload)}<h3>Workload matrix</h3>${ui.matrix(c, metric, workload)}`}
         ${weights(c)}</section>` : "<p>No measurements. Supply matched runs and check exclusions.</p>";
       const plot = w < 0 || !metrics.length ? "" : `<section><h2>CPU vs memory · ${esc(workload)}</h2>
         ${select("memory", "Vertical axis", memoryKeys.map(name), y)}${ui.scatter(c, workload, memoryKeys[y])}</section>`;
       main.innerHTML = picker + summary(c) + comparison + plot + limits(c) + exclusions;
+      revealColumn();
       main.querySelectorAll("button").forEach((button, j) => button.id = `return-${j}`);
     }
     if (i >= 0) {

@@ -1,6 +1,6 @@
 # Review the performance explorer
 
-Can a reviewer decide what to test next, then check the evidence without losing their place? Use this rubric when changing [performance.html](../PERFORMANCE.md#explore-saved-decisions). It evaluates the presentation, not the benchmark result. The layout below is a proposal, not current behavior.
+Can a reviewer decide what to test next, then check the evidence without losing their place? Use this rubric when changing [performance.html](../PERFORMANCE.md#explore-saved-decisions). It evaluates the presentation, not the benchmark result. The sketch is a design reference, not a screenshot.
 
 ## Start with the decision
 
@@ -54,6 +54,10 @@ At `20bd0ff`, headless Brave, 844 CSS px high, five path arms, six workloads, th
 1. **Fix navigation first.** At 1280 px the selected column began 131 px beyond the scroll area's right edge. At 768 px the page was 1141 px wide. In a temporary browser test, positioning matrix buttons relatively contained their absolutely positioned hidden labels and restored a 768 px page. Test this separately from revealing the selected column.
 2. **Move paired values up.** At 390 px the decision ended at y=595, but after opening evidence the first launch cell began at y=1453. Put paired rows before repeated rules and provenance. Measure the first cell again.
 3. **Compare two visualizations.** At 1280 px two scatter points differed by only 3 px on each axis. Compare the selected-workload range plot against the current matrix for finding a regression. Retain the scatter for trade-offs. Measure errors before speed.
+
+## V1 and V2 walkthrough
+
+Replaying the same report in Brave, the decision section ended at 377 instead of 506 px on desktop (1280 px wide) and 484 instead of 595 px on mobile (390 px wide). The new comparison started at y=532 and y=675 respectively, versus y=770 and y=968 for the original first matrix row. The matrix itself is now farther down the page. At 768 px the page fits, and the selected column starts in view at all four review widths. Keyboard selection and Escape worked for the new rows. These geometry and interaction checks do not establish comprehension. The evidence dialog still requires scrolling, and overlapping scatter points remain a separate task.
 
 ## Research basis
 

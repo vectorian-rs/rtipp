@@ -8,7 +8,7 @@ function page(report: DecisionReport, hash = "") {
   const html = render(report);
   const data = html.match(/id="report">(.*?)<\/script>/s)![1];
   const script = html.match(/<script>(.*?)<\/script>/s)![1];
-  const main = { innerHTML: "", querySelectorAll: () => [] };
+  const main = { innerHTML: "", querySelector: () => null, querySelectorAll: () => [] };
   const dialog = { innerHTML: "", showModal() {} };
   const document = {
     getElementById: () => ({ textContent: data }),
@@ -25,7 +25,9 @@ test("primary cited effect, not largest percentage or selected workload", () => 
   const { main, detail } = page(report, "#workload=1&metric=1&cell=3");
   const lead = main.split("</section>")[0];
   expect(lead).toContain(c.recommendation.headline);
-  expect(lead).toContain("-38,000 ns (-15.8%)");
+  expect(lead).toContain("-38 µs <span>-15.8%</span>");
+  expect(main).toContain("Retained heap change, one vs map");
+  expect(main.indexOf('class="ranges"')).toBeLessThan(main.indexOf('class="matrix"'));
   expect(lead).toContain("3 independent runs");
   expect(lead).toContain(c.recommendation.caveat);
   expect(lead).toContain(c.recommendation.next);

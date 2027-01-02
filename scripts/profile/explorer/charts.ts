@@ -19,6 +19,36 @@ export function charts() {
   const unique = (values: string[]) => [...new Set(values)];
   const missing = "Not measured";
 
+  // Use one display unit and one symmetric scale for every candidate in the selection.
+  const compact = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 4, signDisplay: "exceptZero" });
+  function display(unit: string, extent: number) {
+    const micro = unit === "ns" && extent >= 1000;
+    return (value: number) => compact.format(value / (micro ? 1000 : 1)) + " " + (micro ? "µs" : esc(unit));
+  }
+  function ranges(c: Cohort, metric: string, workload: string) {
+    const rows = c.cells.flatMap((cell, i) => cell.workload === workload ? [{ cell, i, e: get(cell, metric) }] : []);
+    const first = rows.find(row => row.e)?.e;
+    if (!first) return `<p>${name(metric)} · ${esc(workload)}: ${missing}</p>`;
+    const bound = rows.reduce((max, { e }) => e ? Math.max(max, ...e.range.map(Math.abs)) : max, 0);
+    const position = (v: number) => bound ? 50 + 50 * (v / bound) : 50;
+    const value = display(first.unit, bound);
+    const axis = bound ? `<span>${value(-bound)}</span><span>0</span><span>${value(bound)}</span>` : "All measured changes are zero";
+    return `<div class="ranges" role="group" aria-label="${name(metric)} change, ${esc(workload)} vs ${esc(c.control)}">
+      <div class="range-row axis"><span>Candidate</span><span class="scale">${axis}</span><span>Paired change</span></div>
+      ${rows.map(({ cell, i, e }) => {
+        const label = `<b>${esc(cell.candidate)}</b>`;
+        if (!e) return `<button class="range-row" data-cell="${i}">${label}<span></span><span>${missing}</span></button>`;
+        const [lo, hi] = e.range.map(position);
+        const marks = e.pairs.length <= 8 ? e.pairs.map(p => `<i style="left:${position(p.delta)}%"></i>`).join("") : "";
+        return `<button class="range-row" data-cell="${i}" title="${spread(e)} · ${e.pairs.length} runs">${label}
+          <span class="track" aria-hidden="true"><span style="left:${lo}%;width:${hi-lo}%"></span>${marks}<em style="left:${position(e.delta)}%"></em></span>
+          <span>${value(e.delta)} <small>${pct(e.percent)}</small><span class="sr"> · ${esc(e.direction)} · range ${spread(e)} · ${e.pairs.length} runs</span></span>
+        </button>`;
+      }).join("")}
+      <p class="legend">Dot: paired median · Line: observed min–max, not a confidence interval. Ticks show individual runs for up to eight runs.</p>
+    </div>`;
+  }
+
   function matrix(c: Cohort, metric: string, workload: string) {
     const workloads = unique(c.cells.map(x => x.workload));
     const rows = new Map<string, Map<string, number>>();
@@ -70,5 +100,5 @@ export function charts() {
       <thead><tr><th>Candidate</th><th>CPU Δ</th><th>${name(memory)} Δ</th></tr></thead><tbody>
       ${rows.map(({ cell, i, x, y }, j) => `<tr><th scope="row"><button data-cell="${i}">${j + 1}. ${esc(cell.candidate)}</button>${frontier ? `<small>${esc(cell.frontier)}</small>` : ""}</th><td>${measure(x)}</td><td>${measure(y)}</td></tr>`).join("")}</tbody></table>`;
   }
-  return { esc, name, get, signed, pct, delta, spread, arms, unique, matrix, scatter };
+  return { esc, name, get, signed, pct, delta, spread, arms, unique, display, ranges, matrix, scatter };
 }
