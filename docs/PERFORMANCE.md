@@ -59,6 +59,8 @@ For automation read `target/quick/matrix-*/comparison.json` (`rtipp.quick.matrix
 
 #### Explore saved decisions
 
+For layout experiments and usability checks, use the [explorer review rubric](reference/explorer-review.md).
+
 Run `mise run performance:explore -- target/quick/matrix-*` to inspect saved `comparison.json` files without compiling or collecting. Each directory name is a public run ID. Use distinct simple names such as `run-1`; use SHAs rather than slash-containing ref aliases. The default is descriptive: select a workload and metric to explore, not to change the decision. For an explicit decision, define the policy **before measuring**. Example `target/policy.json` for two invented path runs:
 
 ```json

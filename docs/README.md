@@ -8,7 +8,7 @@ The directories below are the agreed structure. The links point to the current d
 
 | Directory | Reader’s question | Examples today |
 | --- | --- | --- |
-| `reference/` | What exactly does it do or measure? | [Tooling](reference/tooling.md), [controls](SPEC.md#window), [checks](PLAN.md#checks), [native walkthrough](PLAN.md#native-walkthrough), [measurement protocol](PLAN.md#measurement-protocol) |
+| `reference/` | What exactly does it do or measure? | [Tooling](reference/tooling.md), [controls](SPEC.md#window), [checks](PLAN.md#checks), [native walkthrough](PLAN.md#native-walkthrough), [measurement protocol](PLAN.md#measurement-protocol), [explorer review rubric](reference/explorer-review.md) |
 | `explanation/` | How does it work, and why? | [Rune](RUNE.md), [scrolling and sampling](RENDERING.md) |
 | `evidence/` | What did we measure, under which conditions? | [v0.1.0 baseline](BASELINE-0.1.0.md), [experiments](EXPERIMENTS.md), [memory measurements](memory/README.md) |
 | `decisions/` | What did we choose, which alternatives did we consider, and why? | [Original platform decision](initial.md#decision) |
