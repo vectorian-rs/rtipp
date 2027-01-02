@@ -12,7 +12,7 @@ The directories below are the agreed structure. The links point to the current d
 | `explanation/` | How does it work, and why? | [Rune](RUNE.md), [scrolling and sampling](RENDERING.md) |
 | `evidence/` | What did we measure, under which conditions? | [v0.1.0 baseline](BASELINE-0.1.0.md), [experiments](EXPERIMENTS.md), [memory measurements](memory/README.md) |
 | `decisions/` | What did we choose, which alternatives did we consider, and why? | [Original platform decision](initial.md#decision) |
-| `roadmap/` | What are we working on next? | [0.2.0 workstreams](BASELINE-0.1.0.md#020--two-workstreams) |
+| `roadmap/` | What are we working on next? | [Performance decision explorer](roadmap/decision-explorer.md), [0.2.0 workstreams](BASELINE-0.1.0.md#020--two-workstreams) |
 | `assets/` | Where are the illustrations and examples used by these pages? | [Rendering pipelines diagram](landscape-pipelines.svg) |
 | `archive/` | What did we explore or plan in the past? | [Early research](initial.md), [technology landscape](landscape.md) |
 
