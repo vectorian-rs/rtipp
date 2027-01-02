@@ -50,7 +50,7 @@ fn main() { if std::env::args().nth(1).as_deref()==Some("replay"){return combine
           rune::memo(format!("row-{}",r.pid),revision,||process(p,s,i))
       },`,
       ],
-      ['Name => ("", r.name.clone()),', 'Name => ("", s.capture.as_ref().unwrap().name(r).to_owned()),'],
+      ["let name = r.name.as_str();", "let name = s.capture.as_ref().unwrap().name(r);"],
       ["fn disclosure(p: &Palette,", "fn disclosure(s:&State,p: &Palette,"],
       ["disclosure(p, r, node,", "disclosure(s,p, r, node,"],
       ['format!("{action} {}", r.name)', 'format!("{action} {}", s.capture.as_ref().unwrap().name(r))'],
