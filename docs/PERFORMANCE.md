@@ -2,6 +2,61 @@
 
 **Start with a user-visible symptom.** Trace it through measurements to a short list of experiments. A proposed fix needs a control, a predicted change in the suspected mechanism and a better user outcome. A faster kernel call, fewer allocations or a narrower stack alone is not a win.
 
+## Fast feedback
+
+Before editing, check [previous experiments](EXPERIMENTS.md) and open PRs. Rank plausible opportunities by evidence and expected user benefit. For each, state the mechanism, competing explanation, trade-off and smallest test that could distinguish them. Leave unsupported speedup estimates unknown. [Verify activation](PLAN.md#measurement-protocol) before judging the result.
+
+Read the JSON summary first, then relevant metrics, selected stacks and only then the full trace. Stop when the evidence answers the question.
+
+Before editing, name one symptom, the case that should change, the mechanism and a case that must not regress. For example: “Avoid rebuilding visible rows on offscreen updates (R4); expect fewer row builds and less UI CPU without stale cells on R5 or slower scrolling.” Run the unchanged tree once for context, then run after each edit.
+
+```sh
+mise run performance:quick
+open target/quick/index.html
+```
+
+Only the first command is needed for automation. No window, administrator prompt, Instruments session or long-running monitor is required. The first build needs the v0.1.0 Git object and locked Rust dependencies. Refresh the browser after each successful task; on failure the index still shows the last completed run. Keep the printed `run-*/performance.html` for a specific comparison.
+
+**Edit → probe tests → build both → replay A B B A → inspect deltas → revise or verify.**
+
+- **Every iteration:** compare frozen v0.1.0 source (A) with the working tree (B) using the same current [refresh harness](../scripts/agent/refresh.md), 700 invented rows, R0–R9 and scroll. The table shows both ranges of UI-thread CPU (µs) and candidate-minus-control median deltas for CPU, allocation calls including reallocations, requested bytes and row builds. Each launch summarizes five laps. See `target/quick/run-*/` for four CSVs and `comparison.json`.
+- **Only for a question the quick run cannot answer:** replay saved evidence first. Request matched native runs for visible scrolling, sampler cost, GPU or scheduling. Verify promising changes on the uninstrumented release before claiming an improvement. The quick task does not replace correctness or release checks.
+- **Separate investigations, never a dependency of the quick task:** memory soaks, energy studies, extended matrices and interactive traces. An interrupted soak leaves the stability question open, not the next edit blocked.
+
+Both diagnostics share an incremental Cargo cache separate from release builds, with LTO off and 16 codegen units. A successful exit checks the harness and evidence, not a speed threshold. The reference stays v0.1.0, **not the previous edit**. To isolate one edit on an already changed tree, retain its before and after reports and compare the candidate columns under matching conditions.
+
+### Read the dashboard and decide
+
+Green means lower CPU, red higher CPU. Gray means identical observed CPU ranges or an unchanged counter, not proof of equivalence. Amber marks overlapping but different ranges, mismatched viewports and changes in counters or stack shares whose performance impact is inconclusive.
+
+Read one row across. Each circle (A) or square (B) is one launch, not one lap. CPU plots share a zero-based scale. The table shows exact launch ranges and signed deltas. The four linked CSVs and `comparison.json` contain the underlying values. Do not add nested stage times, subtract unrelated cases or pick the best of eleven rows after the fact.
+
+| Observation | Next action |
+|---|---|
+| `Check viewport` or unexpected work | Discard the comparison. The displayed viewport medians differ or are invalid; deltas are null. Restore equivalent input, visible content and scroll positions. Matching bounds alone do not prove correctness. |
+| `Overlap` or direction changes on repeat | No reliable CPU direction. Check the predicted work counters. If the decision matters, repeat unchanged on a quiet machine. Otherwise stop and keep the simpler code. |
+| `Higher CPU` or `Lower CPU` | The two ranges are disjoint, not a significance test. Repeat before acting. Check controls and raw stages: R0–R2 poll/dashboard, R3–R6 row/field, R7–R8 keys/order, R9 and scroll runtime frame. Revise a repeating regression; investigate a repeating improvement. |
+| Fewer builds or allocations but no CPU gain | Verify content, selection and accessibility with `agent:all`. Requested bytes measure allocation volume, not retention. Do not trade correctness or complexity for an isolated counter win. |
+| Repeated signal with the predicted mechanism | Select **one** [tool below](#tool-guide) for the remaining question. For scrolling, run matched untraced scripts first. If slow frames persist, locate them in the timeline, select the same recording and time window in FlameScope, then inspect stacks or GPU/scheduler evidence. Verify on release before accepting. |
+| Symptom outside the harness | Skip irrelevant quick measurements. For sampler, idle, native presentation, energy or long-term memory questions, go directly to the applicable probe. Never wait for an unrelated study. |
+
+**Noise check:** on M1 Max at `bf67be8`, three warm tasks including tests and dashboard generation took **2.986–3.002 s**. Cold builds and edits cost extra. Both sides had identical `src/`. Work counters matched across all 33 comparisons, yet R6 CPU deltas were +84.3, −54.6 and −93.8 µs. The last run alone said `Lower CPU`; the correct decision was **no demonstrated improvement**.
+
+## Optional investigation
+
+![Performance loop: compare the same work on two builds, inspect differences and verify the outcome before merging.](performance-loop.svg)
+
+The diagram shows the deeper investigation workflow. Select only the evidence needed for the hypothesis. The unified dashboard is a mockup with invented numbers. Today, [snapshot comparisons](RENDERING.md#native-performance-snapshots), frame reports and FlameScope are separate offline views.
+
+[Technique status](#performance-techniques) · [Agent plan](#agent-plan) · [Tool guide](#tool-guide)
+
+## Compare CPU stacks
+
+- **Idle:** [record matched snapshots](RENDERING.md#native-performance-snapshots), run `mise run performance:compare` and open `target/performance/comparison/report.html`. Check warnings and repeated launch metrics first. The separate traces supply `stackSummary` in `comparison.json`. Follow the differential flame graph for caller paths and raw count changes.
+- **Scrolling:** run `mise run performance:scope -- A B` with two trace directories. Open `flamescope-pair.html` in A. Check workload, duration and recording mode. The overview covers both whole recordings; select comparable intervals below to investigate a specific hitch.
+
+Bars compare the share of running CPU samples by recorded stack depth and by leaf function. Each chart has its own scale. Depth counts frames including recursion, not execution cost. The eight largest absolute leaf-share changes are in percentage points (B − A). Check counts too: 10 of 100 samples becoming 10 of 50 doubles the share without adding a sample. Neither view attributes native stacks to the headless quick run.
+
 ## Review a recording
 
 Start with the [0.1.0 baseline](BASELINE-0.1.0.md). The summary below works with scripted frame logs. To inspect CPU stacks, record a `trace` or `metal` run and use [FlameScope](#inspect-a-time-range-in-flamescope).
@@ -56,17 +111,126 @@ A CPU trace alone cannot show Metal execution. A recording without synchronized 
 
 Use the existing TypeScript/Bun probes, static HTML and inline SVG. No profiler in the shipping app, dashboard service, telemetry database, new chart library or second trace collector. The [visualization article](https://medium.com/performance-engineering-for-the-ordinary-barbie/surfacing-performance-issues-with-effective-visualization-of-profiling-data-7ac4430950d3) distinguishes aggregate cost, callers, chronology and bursts. Choose the cheapest view that can disprove the proposed fix.
 
-| Priority / method | Already available | Missing capability and when to build it |
+## Performance techniques
+
+✅ Implemented means the tool exists, not that a candidate won. 🟡 marks incomplete evidence or functionality. ⚪ marks a proposal. Each open item links to its acceptance test.
+
+| Technique | What it reveals | Status |
 |---|---|---|
-| **Now · intervals, histogram and tails** | This page, `scroll:frames`, `scroll` and [release goals](PLAN.md#working-bounds-and-stopping-rules) | Repeat ≥3 matched launches per condition, rotating order. Before another UI, summarize per-launch p50/p95/p99/max, >33 ms counts and hitch time per active second. Split scripted motion, real gesture bursts, stationary frames and effective display periods. Add a histogram only if tails differ. |
-| **Now · flame and differential graphs** | `profile`, `profile:sampler`, `performance:compare` and searchable `timeline.html` | Use self vs inclusive counts and equal workloads. Inspect paths that moved too. No new graph engine. |
-| **Now · timeline and critical path** | Diagnostic capture IDs, publication and adoption markers, sequence joins, CPU and Metal lanes | Verify the new markers on hardware. Join only calibrated clocks. Show uncertainty and missing spans. Never add nested durations. |
-| **Now · refresh-aligned [FlameScope](https://github.com/Netflix/flamescope)** | Heatmaps, scoped stacks and paired recordings | Pool comparable refreshes when samples are sparse. Check clock alignment and compare outliers separately. |
-| **Conditional · call graph** | Self and inclusive sample rankings with expandable callers | Add a graph only if caller lists cannot distinguish the paths. Samples are not invocation counts. |
-| **Conditional · allocation lifetime and memory trends** | Scoped allocator counts, `profile:names`, `profile:combined`, `memory`, `bench:visible` | Follow creation through replacement/drop, capacity growth, eviction and native/Metal lifetimes. Plot RSS and footprint separately after warmup, at 10 min, 1 h and 8 h; repeat after churn. Investigate sustained growth or >5 MB retained. Fewer allocations already lost on CPU in [experiment 5](EXPERIMENTS.md). |
-| **Conditional · load scaling / scatter** | Process counts, per-capture units, fixed invented rows | If workload drift confounds results, plot paired per-run process volume vs CPU or allocations. Do not divide whole-app cost by rows and call it process cost. |
-| **Conditional · off-CPU and energy** | Sampled running stacks, wait classifications and `bench` | If latency rises without CPU, inspect waits, drawable availability and scheduler traces in Instruments. Measure wakeups and energy separately on AC/battery, visible, hidden and actually paused. No power inference from CPU or headless tests. |
-| **Release gates, not new charts** | `check`, `check:lifecycle`, `agent:all`, `bench:visible`, [walkthrough](PLAN.md#native-walkthrough) | Check signed release size and cold start to usable rows, per-view idle, search to paint, actual gestures, zoom, VoiceOver, resume, accuracy and shutdown. Mark untested cases unknown. |
+| Stack sampling | Which functions were on the CPU stack at sample time | ✅ Implemented |
+| Flame graphs | Which call paths account for the most samples | ✅ Implemented |
+| Differential flame graphs | Which paths gained or lost samples between builds | ✅ Implemented |
+| Self and inclusive profiling | Samples at a function’s leaf versus anywhere in its call chain | ✅ Implemented |
+| Caller analysis | Which callers contribute to a hot function | ✅ Implemented |
+| Timeline visualization | When operations occur and overlap | ✅ Implemented |
+| FlameScope | Where brief bursts occur in a recording | ✅ Implemented |
+| Refresh-aligned FlameScope | Which bursts recur around each process capture | ✅ Implemented |
+| Scoped flame graphs | Which stacks were sampled in a selected time range | ✅ Implemented |
+| Frame-level profiling | Where one frame spent time from redraw to presentation | ✅ Implemented |
+| Paired recording analysis | How two independent recordings differ side by side | ✅ Implemented |
+| Frame interval and tail analysis | Which gaps average FPS hides | ✅ Implemented |
+| CPU/GPU correlation | Time from command buffer commit to first observed GPU activity | ✅ [Validated on M1 Max](#1-cpugpu-correlation) |
+| Critical-path analysis | Which snapshot reached a presentation and what time remains unexplained | ✅ [Validated on M1 Max](#2-critical-path-analysis) |
+| Fixed-work benchmarking | Whether the same operations cost less | ✅ Implemented |
+| Allocation profiling | How many Rust allocations and requested bytes a scope produces | ✅ Implemented |
+| Allocation lifetime analysis | What survives replacement, eviction and release | 🟡 [Snapshot replay; soak pending](#3-allocation-lifetime-analysis) |
+| Call graphs | How different paths reach the same functions | ✅ [Scoped call graphs](#4-call-graphs) |
+| Scatter plots | How cost varies with workload size | ✅ [Refresh scaling](#5-scatter-plots) |
+| Off-CPU profiling | When threads are blocked or ready but not running | 🟡 [Scheduler control verified; frame check pending](#6-off-cpu-profiling) |
+| Energy profiling | How much energy a workload consumes | ⚪ [Planned](#7-energy-profiling) |
+| Performance snapshots | Before-and-after costs, run conditions and build identity | ✅ Implemented |
+| Machine-readable performance evidence | Which observations support each follow-up test | ✅ Implemented |
+
+## Agent plan
+
+Work on **one assigned gap per PR**. Steps 1 and 2 passed. Steps 3–7 are independent. If the required workload, permissions or hardware are unavailable, report the blocker to the PM and leave the status unchanged. This list is not an assignment.
+
+1. State the question, control, expected signal and what would disprove it. Reproduce the symptom before adding a view. If the existing report answers the question, show the evidence and stop.
+2. Extend the nearest tool under [scripts/profile](../scripts/profile/) or [scripts/scroll](../scripts/scroll/). Keep collection diagnostic-only and replay offline. Preserve raw inputs and old recordings. Add an invented positive case and a missing or ambiguous case; missing evidence must stay unknown.
+3. Run `bun test scripts/profile scripts/scroll` and replay an older recording. For a new probe, run the [measurement protocol](PLAN.md#measurement-protocol) in an exclusive window. Compare against a no-probe control to quantify overhead. Do not mix traced and untraced costs.
+4. Hand off the revision, commands, workload, accepted and rejected runs, per-run results, limitations and the decision the measurement supports. Share invented examples only. Update the table and [tool guide](#tool-guide) when the acceptance test passes; otherwise leave the gap open. The PM assigns the next iteration.
+
+### 1. CPU/GPU correlation
+
+Run `mise run scroll:frames -- metal`, then `mise run performance:scope -- <run-directory>`. In `flamescope.html`, select a buffer by ID. The amber lane spans **commit to first observed active GPU interval**. It is not GPU execution time or a direct measurement of queue contention. A buffer ID is not a frame ID.
+
+[The parser](../scripts/profile/native.ts) filters to the target process and subtracts the end of the host interval from the earliest active stage with the same buffer ID. Both use the Instruments clock. `toGpuNs` is `null` for missing activity, duplicate submissions or reversed timing. An export without a valid pair fails. Joining to application events separately requires two consistent clock markers.
+
+**Native check passed** at `5390bf0` on M1 Max, macOS 15.7.7, Xcode 26.3, AC, Low Power Mode off, 1160 × 740 pt, 1×/50 Hz. One focused recording contained 700 submissions and 1,051 active GPU intervals. All 700 calculated gaps agreed to the nanosecond with the corresponding duration field in a separate Instruments XML export of the same trace. For example, 5,410,627,458 − (5,410,096,000 + 24,666) = 506,792 ns. This checks the calculation, not timing accuracy. The two application clock markers gave an offset of 1,979.419 ms with a half-spread of 0.564 ms.
+
+Across the **whole recording**, the gap median was 0.767 ms, p95 1.307 ms and maximum 3.594 ms. These are diagnostic results, not a comparison with the 120 Hz baseline. Two earlier recordings remain excluded: one lost focus despite 888 matches; the other had no target submissions.
+
+### 2. Critical-path analysis
+
+Record `mise run scroll:frames -- trace` and `mise run scroll:frames -- trace-paused` on AC. Open both with `mise run performance:scope -- <live-directory> <paused-directory>`. Select a **Snapshot → #frame** button in the live pane and an unrelated late movement in the paused pane. Inspect the path and neighboring frames, then use **Full frame context** for sampled stacks. Compare within each recording’s clock, not across absolute timestamps.
+
+The diagnostic copy carries the capture start (µs) through publication and successful UI adoption to the first Rune Submit end. `submitted <seq> <id>` links that snapshot to the redraw and presentation by frame sequence. `skip <id>` records a superseded reading or adoption. Discarded and stationary frames do not pass their links to later movements. The displayed duration runs from capture **start** to presentation and requires a complete Submit span. Legacy logs retain timing associations only. Earlier presentations outstanding at redraw start are context, not proven blockers. Neither the post-redraw gap nor the aligned Metal timeline identifies which GPU work delayed a frame.
+
+**Native replay at `7a0841d`** (M1 Max, macOS 15.7.7, AC, Low Power Mode off, 1160 × 740 pt, 2×/120 Hz). One live and two paused six-second Time Profiler windows passed with the same diagnostic binary. Clock half-spreads were 0.637, 0.519 and 0.567 ms respectively. Four other attempts lost focus and one failed clock alignment.
+
+- Live: both refreshes linked. Capture start → presentation took 71.504 ms (#119) and 51.677 ms (#450), but the corresponding presentation intervals were only 16.667 and 16.666 ms. None of the four intervals ≥25 ms carried a new snapshot.
+- Paused: zero linked refreshes. The first run had no intervals ≥25 ms; the second had three. On #510 the interval was 29.166 ms, redraw 1.155 ms and Rune GPU duration 1.199 ms. Frames #507–509 were still outstanding at redraw start. Redraw end → presentation rose from 32.196 ms on #509 to 52.880 ms on #510. The trace does not establish why.
+
+**Marker overhead check.** Eight fresh untraced launches at 2×/120 Hz, in `A B B A B A A B` order. A was the diagnostic before the new markers (`5390bf0`), B included them (`7a0841d`). Both ran the same live script without Instruments. Medians and ranges across four launches per build:
+
+| Per-launch metric | A · without ID links | B · with ID links |
+|---|---:|---:|
+| Presentations/s | 107.00 (105.50–108.00) | 108.17 (106.50–109.50) |
+| Redraw p95, ms | 10.424 (10.064–10.890) | 9.671 (9.218–10.527) |
+| Presentation interval p99, ms | 25.000 (16.667–25.000) | 16.667 (16.667–16.667) |
+
+Both refreshes linked in every B run. No consistent slowdown was apparent; overlapping ranges do not establish zero cost or a speedup. This checks only the incremental markers, not total diagnostic overhead versus release. Excluded an earlier batch with seven focus losses and a restart interrupted by a competing build. WebKit selection checks confirmed the live #119 and paused #510 paths in both standalone and paired reports. Supersession and discard were checked with fixtures, not induced on hardware.
+
+**Pass:** on live and paused traces, follow one refresh and one unrelated late frame. A skipped capture must not inherit the next frame. Show only demonstrated dependencies; never sum nested or parallel stages.
+
+### 3. Allocation lifetime analysis
+
+Run `mise run profile:lifetimes` for the [snapshot ownership replay](EXPERIMENTS.md#snapshot-ownership-replay). For a post-warmup series, use `mise run profile:lifetimes -- 480` on AC with Low Power Mode off. Keep the Mac awake. One eight-hour run includes the 10- and 60-minute checkpoints; `10` or `60` also works for shorter runs. Inspect `memory.jsonl` in the printed directory. Compare RSS and physical footprint separately at the same post-release boundary. A partial series cannot establish long-term stability.
+
+**Pass:** reconcile known allocations, reallocations and frees, including one deliberately retained object. Check post-warmup trends at 10 minutes, 1 hour and 8 hours on hardware before drawing long-term conclusions.
+
+### 4. Call graphs
+
+In `performance:scope`, select a range and thread, then expand a function. `here` means the expanded symbol. Incoming and outgoing arrows show adjacent frames, including recursion. **Self** counts stacks ending at the symbol. **Inclusive** counts stacks containing it. The original caller ranking considers only the outermost occurrence; the graph includes every distinct edge. One stack can contribute to multiple edges, so don't add them or interpret samples as invocation counts.
+
+Verified against independently deduplicated adjacent pairs in raw Time Profiler stacks from [6, 9) seconds, all threads. Live: 1,138 samples / 1,455 distinct edges. Paused: 1,012 / 1,319. Legacy live: 884 / 1,240. Both directions and every self count matched. These are replay checks, not a performance comparison. Edges are computed offline only when a function is expanded; capture is unchanged.
+
+**Pass:** replay two callers sharing one leaf plus a recursive path. Count each distinct edge at most once per sample. Verify counts against the selected raw stacks and preserve the existing rankings.
+
+### 5. Scatter plots
+
+Run `mise run performance:scatter -- DIRECTORY` to write `scatter.html` beside saved [headless refresh CSVs](../scripts/agent/refresh.md). Each point is one launch’s R6 UI-thread CPU in µs (median of five laps), not five independent launches. Every invented row updates without changing order. The baseline is the legacy key mode, **not** release v0.1.0; the candidate is current keys in the same diagnostic.
+
+For new data, create a fresh directory under `target/`. Save stdout from `mise run agent:refresh -- 700 legacy` as `legacy700.csv` and the matching `current` run as `current700.csv`. Repeat at 100 and 5,000 rows, alternating launch order. Keep repeats as `legacy700-2.csv`, `current700-2.csv`, etc. Keep revision, machine and settings fixed: the old CSVs don’t encode them or the mode. Do not mix live or native runs. The plot checks the filename size against R6 key scans and lists omissions below the chart.
+
+Archived replay, UI-thread CPU in µs:
+
+| Rows | Legacy | Current |
+|---:|---:|---:|
+| 100 | 2,922.8 | 3,147.6 |
+| 700 | 3,090.8 | 2,927.3 |
+| 700, reversed order | 3,043.0 | 3,139.1 |
+| 5,000 | 3,750.4 | 3,479.5 |
+
+All eight WebKit-rendered coordinates matched the CSVs at recorded precision. Two unsized files were omitted. The direction reversed on the 700-row repeat; there is no consistent CPU win here. This offline replay adds no collection hooks.
+
+**Pass:** reproduce the plotted coordinates from the raw records, retain repeated sizes and outliers, and report omitted points with missing values. Compare like sizes rather than dividing whole-app CPU by row count.
+
+### 6. Off-CPU profiling
+
+Use `mise run scroll:frames -- scheduler-paused` in the same exclusive foreground conditions as `trace-paused`, then `mise run performance:scope -- <run-directory>`. The System Trace export supplies `thread-state` intervals and running CPU stacks from the same recording. The selected frame shows main-thread state totals from redraw end to presentation, clipped after clock alignment. Check the anchor half-spread before interpreting short overlaps. These are elapsed intervals, not a breakdown of the presentation gap between successive frames. The main thread can be doing unrelated work or sleeping normally while earlier submissions are outstanding.
+
+`Blocked` is distinct from `Runnable` (ready but not executing) and `Running`. Other Instruments labels, including `Preempted` and `Interrupted`, stay separate. Uncovered time is unknown. A Time Profiler capture alone has no scheduler durations, even if a stack looks like a wait. Do not subtract nested work or infer cause from overlap.
+
+**Control verified, foreground check pending.** M1 Max, macOS 15.7.7, Xcode 26.3. A five-second System Trace of a Bun process alternating 35 ms of busy work and 120 ms of synchronous sleep contained 31 main-thread blocked spans ≥120 ms, each followed by a runnable interval (2.250–762.292 µs). One sequence was 122.367166 ms blocked → 8.542 µs runnable → 17.750 µs running before interruption. The first launch through a tool shim lacked an identifiable target main thread and was excluded. The paused app attempt changed size and lost focus; reject it. WebKit replay of the older paused #510 correctly showed unknown scheduler durations. A valid foreground System Trace and matched tracing-cost check are still needed.
+
+**Pass:** distinguish a controlled blocked interval from runnable delay using scheduler events. A capture without scheduler data must show unknown duration, not zero or a guessed cause.
+
+### 7. Energy profiling
+
+Use a supported native power instrument alongside the visible benchmark protocol, not CPU percentage as a proxy. Record measurement scope, units, duration and background load. Compare live, paused and hidden states separately, with AC and battery in separate groups.
+
+**Pass:** repeat matched runs and report ranges against an idle-system control. Distinguish machine-wide readings from app attribution. If only a relative energy score is available, label it as such and leave joules unknown.
 
 **Stop rule:** if the problem does not repeat outside tracing, retain the simpler implementation. If it does, change one owner, confirm both the mechanism and the user-visible outcome on the release, publish ranges and rejected alternatives. Build only the next missing measurement.
 
@@ -167,7 +331,7 @@ Use the existing TypeScript/Bun probes, static HTML and inline SVG. No profiler 
 - Prefer measured changes to ownership and reuse over blanket inline directives.
 - Never treat fewer frames alone as a performance improvement.
 
-### 7. Phase 3 — Allocation and resource lifetimes (proposal only)
+### 7. Phase 3 — Allocation and resource lifetimes (snapshot replay only)
 
 - Define a steady-state budget of zero avoidable heap calls inside hot loops.
 - Separate startup, first use, stable refresh, changing rows and capacity growth.
@@ -198,3 +362,21 @@ Use the existing TypeScript/Bun probes, static HTML and inline SVG. No profiler 
 - Check accessibility, input latency, memory growth and energy before merging.
 - Keep only changes that preserve behavior and improve the measured outcome.
 - Publish the evidence, remaining risks and rejected experiments together.
+
+## Tool guide
+
+Pick the question first. Run the named tasks with `mise run`. Start with the smallest measurement that could change the decision.
+
+| Question | Tool and output | How to read it |
+|---|---|---|
+| Did this edit change refresh or scroll work? | `performance:quick` → `target/quick/index.html` | Use the [decision table](#read-the-dashboard-and-decide). Compare matched cases and repeat before escalating. |
+| Did idle cost change? | `performance:snapshot -- baseline`, then `performance:snapshot -- candidate` on the other revision; `performance:compare` → `target/performance/comparison/report.html` | Check workload counts, warnings, medians and ranges before reading the differential flame graph. Red means more samples, not necessarily more time. |
+| Did scrolling improve? | `scroll:frames -- script` on each build, then `performance:view -- <run-directory>` → `performance.html` and `performance.json` | Alternate launch order. Compare at least three launches per condition. Report median, p95, p99, maximum and gaps >33 ms per run. Separate presentations from movements and real gestures from scripts. |
+| What ran during the hitch? | `scroll:frames -- trace`, then `performance:scope -- <run-A> [run-B]` → single or paired FlameScope | Select the frame, check eligible samples, then inspect callers. Align by refresh to find recurring bursts. A narrow or empty selection may have too little evidence. |
+| Was it the GPU or a wait? | `scroll:frames -- metal`, then `performance:scope -- <run-directory>` → [buffer timeline](#1-cpugpu-correlation) | Check match coverage and compare the amber gap with the active GPU lanes. A short GPU interval does not rule out a long wait. |
+| How does refresh CPU vary with row count? | `performance:scatter` → `scatter.html` | Compare R6 launch medians at the same invented size. Check repeats and omissions. |
+| Was the main thread blocked or runnable? | `scroll:frames -- scheduler-paused`, then `performance:scope` | Inspect [main-thread states](#6-off-cpu-profiling) in the selected post-redraw window. Missing events are not zero wait. |
+| What survives dropping a snapshot? | `profile:lifetimes` → `phases.jsonl` | Compare outstanding requested bytes after eviction and final release. The diagnostic uses invented rows, not the live application. |
+| Did we actually do less work? | `scroll:work`, `agent:refresh` and `profile:combined` | Hold row count, updates and movement fixed. Compare CPU, builds and allocations. Headless results cannot establish presentation rate or energy. |
+
+**Decision:** reproduce the change on the uninstrumented release. Verify correctness, responsiveness and resource budgets before merging. Reject or revise regressions. If the result is inconclusive, repeat or keep the simpler implementation. Use the unresolved difference as the next hypothesis.
