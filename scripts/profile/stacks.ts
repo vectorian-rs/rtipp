@@ -31,6 +31,23 @@ export function stacks(raw: string): Stack[] {
   return leaves;
 }
 
+// For one selected symbol, each neighbor contributes at most once per sample per direction.
+export function edges(samples: { frames: string[] }[], symbol: string) {
+  const incoming = new Map<string, number>(), outgoing = new Map<string, number>();
+  for (const { frames } of samples) {
+    if (!frames.includes(symbol)) continue;
+    const parents = new Set<string>(), children = new Set<string>();
+    frames.forEach((name, i) => {
+      if (name !== symbol) return;
+      if (i) parents.add(frames[i - 1]);
+      if (i + 1 < frames.length) children.add(frames[i + 1]);
+    });
+    for (const name of parents) incoming.set(name, (incoming.get(name) ?? 0) + 1);
+    for (const name of children) outgoing.set(name, (outgoing.get(name) ?? 0) + 1);
+  }
+  return { incoming: rank(incoming), outgoing: rank(outgoing) };
+}
+
 const wait = /^_*(mach_msg2?_trap|workq_kernreturn|psynch_cvwait|semaphore_(timed)?wait_trap|ulock_wait2?|semwait_signal|kevent(_id|64)?|select|poll)$/;
 const rank = (counts: Map<string, number>) => [...counts].sort((a,b) => b[1] - a[1]);
 

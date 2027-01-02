@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { prepareProbe } from "../scroll/build";
 import { prepare, renderScope } from "./scope";
-import { interior, scoped, summarize } from "./scope-client";
+import { interior, scheduler, scoped, summarize } from "./scope-client";
+import { edges } from "./stacks";
 
 const sample = (us: number, frames = ["main", "paint"], thread = "Main") => ({ at: us * 1000, frames, thread });
 const anchors = [4_000_000, 12_100_000];
@@ -70,6 +71,7 @@ test("one offset for CPU and Metal; recorded nested markers and unplaced GPU rem
     "Commit",
     "Layout",
     "First row build",
+    "After redraw · unknown",
     "Presented",
   ]);
   expect(scoped(cpu, [interior(m)], "Main")).toEqual([sample(6003000)]);
@@ -77,12 +79,32 @@ test("one offset for CPU and Metal; recorded nested markers and unplaced GPU rem
     "publish",
   );
   expect(() => prepare({ ...trace, cpu: [sample(1)] }, log())).toThrow("anchors");
+  expect(() => prepare(trace, log().replace("anchor 12100000 12116000", "anchor 12104000 12120000"))).toThrow("Uncertain clock");
+});
+
+test("snapshot paths require the submitted ID; skipped, discarded and earlier frames stay separate", () => {
+  const raw = log().replace("present 5 5908000", "present 5 6002000") +
+    "\nsubmitted 6 6000000\nstage 6 Submit -6004700\nstage 6 Submit 6004800\nskip 9000000";
+  const { moves, skipped } = prepare(trace, raw).scope;
+  expect(skipped).toEqual([9000000]);
+  const linked = moves.find((m) => m.seq === 6)!;
+  expect(linked.pathUs).toBe(8000);
+  expect(linked.outstanding).toEqual([[5, 6002000]]);
+  expect(linked.spans).toContainEqual(["Submit", 6004700, 6004800]);
+  expect(moves.filter((m) => m.seq !== 6).every((m) => m.snapshot === null && m.refreshUs === null)).toBe(true);
+  expect(prepare(trace, raw.replace("stage 6 Submit 6004800", "")).scope.moves.find((m) => m.seq === 6)?.pathUs).toBeNull();
+  expect(() => prepare(trace, raw + "\nsubmitted 36 9000000")).toThrow("Ambiguous snapshot");
+  expect(() => prepare(trace, raw.replace("submitted 6", "submitted 5"))).toThrow("Incomplete snapshot");
+  const discarded = raw.replace("present 6 6008000", "present 6 0").replace("movement 6\n", "");
+  expect(prepare(trace, discarded).scope.moves.every((m) => m.snapshot === null)).toBe(true);
 });
 
 test("legacy capture is tentative; paused control must have a pause and no refreshes", () => {
   const legacy = log().replace(/^(adopt|snapshot|reorder) .*$/gm, "");
   expect(prepare(trace, legacy).scope.moves.find((m) => m.refresh)?.spans[0][0]).toBe("Prior capture?");
-  expect(prepare(trace, log(true), true).scope.moves.some((m) => m.refresh)).toBe(false);
+  const paused = prepare(trace, log(true), true).scope.moves;
+  expect(paused.some((m) => m.refresh || m.pathUs !== null)).toBe(false);
+  expect(paused.some((m) => m.interval >= 25000 && m.snapshot === null)).toBe(true);
   expect(() => prepare(trace, log(true).replace("pause 4050000 true", ""), true)).toThrow("pause");
   expect(() => prepare(trace, log(true))).toThrow("sample count");
 });
@@ -105,6 +127,41 @@ test("guard short redraws, exclude neighboring samples, count recursion once per
   });
 });
 
+test("main thread scheduler evidence clips boundaries and leaves missing time unknown", () => {
+  const mainStates = [
+    { at: 20, ns: 100, state: "Blocked" },
+    { at: 120, ns: 4, state: "Runnable" },
+    { at: 130, ns: 90, state: "Running" },
+  ];
+  const aligned = prepare({ ...trace, mainStates }, log());
+  const offset = aligned.scope.clock!.offsetUs * 1000;
+  expect(scheduler(aligned.mainStates, offset + 50, offset + 150)).toEqual(new Map([
+    ["Blocked", 70], ["Runnable", 4], ["Running", 20], ["Unknown", 6],
+  ]));
+  expect(scheduler(prepare(trace).mainStates, 50, 150)).toBeNull();
+  expect(scheduler(mainStates, 220, 300)).toBeNull();
+  expect(() => prepare({ ...trace, mainStates: [...mainStates, mainStates[0]] })).toThrow("overlapping");
+});
+
+test("call graph counts distinct selected edges without changing outermost caller rankings", () => {
+  const selected = scoped([
+    sample(1, ["A", "leaf"]),
+    sample(2, ["B", "leaf"]),
+    sample(3, ["A", "leaf", "leaf", "leaf", "A", "leaf", "end"]),
+    sample(4, ["excluded", "leaf"], "Worker"),
+    sample(5, ["late", "leaf"]),
+  ], [[1000, 5000]], "Main");
+  expect(edges(selected, "leaf")).toEqual({
+    incoming: [["A", 2], ["B", 1], ["leaf", 1]],
+    outgoing: [["leaf", 1], ["A", 1], ["end", 1]],
+  });
+  expect(summarize(selected).rank.find((r) => r.name === "leaf")).toEqual({
+    name: "leaf", self: 2, inclusive: 3, callers: new Map([["A", 2], ["B", 1]]),
+  });
+  expect(edges([sample(1, ["single"])], "single")).toEqual({ incoming: [], outgoing: [] });
+  expect(edges([], "missing")).toEqual({ incoming: [], outgoing: [] });
+});
+
 test("offline CPU-only output escapes symbols; diagnostic patches apply to a temporary copy only", async () => {
   const dir = mkdtempSync(join(tmpdir(), "rtipp-scope-"));
   try {
@@ -116,6 +173,9 @@ test("offline CPU-only output escapes symbols; diagnostic patches apply to a tem
     expect(html).toContain("Refresh FlameScope");
     expect(html).not.toContain("</script><img>");
     expect(html).not.toContain("TRACE_JSON");
+    const pair = await Bun.file(await renderScope([input, input])).text();
+    expect(pair).toContain("Stack depth");
+    expect(pair).not.toContain("</script><img>");
     expect(await Bun.file(input).text()).toBe(raw);
   } finally {
     rmSync(dir, { recursive: true, force: true });

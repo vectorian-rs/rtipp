@@ -17,6 +17,10 @@ run = [
   ''',
 ]
 
+[tasks."performance:quick"]
+description = "Unattended v0.1.0 vs working tree: tests and fixed-work refresh/scroll comparison"
+run = ["bun test scripts/profile scripts/scroll", "bun scripts/profile/quick.ts"]
+
 [tasks."docs:check"]
 description = "Check Markdown headings, local links and navigation; flag repeated paragraphs"
 run = ["bun test scripts/docs", "bun scripts/docs/run.ts check"]
@@ -33,6 +37,10 @@ run = "bun scripts/docs/run.ts compare"
 description = "Record native diagnostic: baseline|candidate [seconds] [runs]"
 env = { MACOSX_DEPLOYMENT_TARGET = "15.0" }
 run = "bun scripts/profile/snapshot.ts"
+
+[tasks."performance:scatter"]
+description = "Plot R6 CPU from a directory of headless legacy/current refresh CSVs"
+run = "bun scripts/profile/scatter.ts"
 
 [tasks."performance:scope"]
 description = "Offline refresh FlameScope: run directory or CPU trace [second recording]"
@@ -60,6 +68,11 @@ run = "bun scripts/profile/names.ts"
 description = "Analyze executable path redundancy on invented data; --live adds one verified full-path capture"
 env = { MACOSX_DEPLOYMENT_TARGET = "15.0" }
 run = "bun scripts/profile/paths.ts"
+
+[tasks."profile:lifetimes"]
+description = "Replay invented snapshot ownership and optionally sample memory for 10, 60 or 480 minutes"
+env = { MACOSX_DEPLOYMENT_TARGET = "15.0" }
+run = "bun scripts/profile/lifetimes.ts"
 
 [tasks."profile:combined"]
 description = "Compare packed names and memoized rows together against the current sampler and Rune table"
@@ -122,7 +135,7 @@ env = { MACOSX_DEPLOYMENT_TARGET = "15.0" }
 run = "bun scripts/scroll/run.ts"
 
 [tasks."scroll:frames"]
-description = "Inspect native frame evidence: gesture | script | trace | trace-paused | metal | compare <double|damage|large>"
+description = "Inspect native frame evidence: gesture | script | trace | trace-paused | scheduler-paused | metal | compare <double|damage|large>"
 env = { MACOSX_DEPLOYMENT_TARGET = "15.0" }
 run = "bun scripts/scroll/experiment.ts"
 

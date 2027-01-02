@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { compare, differential, render } from "./compare";
 import { operations } from "./measure";
-import { parse } from "./native";
+import { correlate, parse } from "./native";
 import { attribution, type Snapshot, version, json } from "./snapshot";
 
 const tick = `op processLoop 1 4 25 3 0 1 42
@@ -30,6 +30,11 @@ const trace = parse(xml, 55, tables);
 test("headless CPU trace requires explicit opt-in and does not invent Metal intervals", () => {
   const cpu = xml.split("\n")[1].replace('<process ref="3"/>', '<process id="3"><pid id="4">55</pid></process>');
   expect(parse(cpu, 55, tables, true)).toEqual({ cpu: trace.cpu, metal: [] });
+  const states = `<node xpath='table[4]'><row><thread ref="7"/><process ref="3"/><start-time id="13">5</start-time><duration id="14">4</duration><thread-state ref="8"/></row><row><thread ref="77"/><process ref="3"/></row></node>`;
+  expect(() => parse(cpu, 55, tables, "system")).toThrow();
+  expect(parse(cpu + states, 55, [...tables, "thread-state"], "system").mainStates).toEqual([
+    { at: 5, ns: 4, state: "Running" },
+  ]);
   expect(() => parse(cpu, 55, tables)).toThrow();
   expect(() => parse(cpu, 56, tables, true)).toThrow();
 });
@@ -41,6 +46,17 @@ test("resolve shared trace references, filter unrelated processes, count recursi
   expect(profile.subsystems).toEqual([["text", 1]]);
   expect(profile.stages.Vertex.ns).toBe(40);
   expect(() => parse(xml.replace('ref="5"', 'id="77">42</metal-command-buffer-id'), 55, tables)).toThrow();
+});
+test("commit gap uses the first active stage of a unique target submission", () => {
+  const [host, vertex] = trace.metal;
+  expect(host.toGpuNs).toBe(40);
+  expect(correlate([host, { ...vertex, at: 150, stage: "Fragment" }, vertex])[0].toGpuNs).toBe(40);
+  expect(correlate([host, { ...vertex, at: 50 }])[0].toGpuNs).toBe(0);
+  expect(correlate([host, { ...vertex, at: 49 }])[0].toGpuNs).toBeNull();
+  expect(correlate([host, { ...vertex, buffer: "other" }])[0].toGpuNs).toBeNull();
+  expect(correlate([host, host, vertex]).slice(0, 2).map((m) => m.toGpuNs)).toEqual([null, null]);
+  expect(() => parse(xml.replace('Active</gpu-state>', 'Idle</gpu-state>'), 55, tables)).toThrow("No unambiguous");
+  expect(() => parse(xml.replace('<process ref="3"/><metal-', '<process ref="99"/><metal-'), 55, tables)).toThrow("No unambiguous");
 });
 function fixture(id: string, cpu: number[]): Snapshot {
   return {
@@ -88,6 +104,20 @@ test("distinguish disjoint ranges, overlap and controls; refuse mismatched power
   expect(() => compare(a, b)).toThrow();
 });
 
+test("stack summary weights paths by observations and compares shares, not raw sample deltas", () => {
+  const a = fixture("a", [4, 6, 5]), b = fixture("b", [3, 1, 2]);
+  const profile = (names: string[]) => attribution({ metal: trace.metal, cpu: names.map(name => ({
+    ...trace.cpu[0], frames: name === "deep" ? Array(12).fill(name) : [name],
+  })) });
+  a.profile = profile(["old", "deep", "deep", "deep"]);
+  b.profile = profile(["new", "new", "deep", "deep", "deep", "deep", "deep", "deep"]);
+  const s = compare(a, b).stackSummary;
+  expect(s.baseline).toEqual({ samples: 4, p50: 12, p95: 12, max: 12 });
+  expect(s.bins[0]).toEqual({ start: 1, end: 2, a: 1, b: 2 });
+  expect(s.bins.at(-1)).toEqual({ start: 11, end: 12, a: 3, b: 6 });
+  expect(s.leaves.map(r => [r.name, r.deltaPP])).toEqual([["new", 25], ["old", -25], ["deep", 0]]);
+});
+
 test("reports keep removed and new paths, escaped names and zero signed parent deltas", async () => {
   const svg = differential([["root;<old>", 3]], [["root;new", 3]]);
   expect(svg).toContain("&lt;old&gt; · Δ -3");
@@ -99,6 +129,7 @@ test("reports keep removed and new paths, escaped names and zero signed parent d
     await json(`${dir}/candidate/snapshot.json`, fixture("b", [1, 2, 2]));
     const md = await render(dir);
     expect(md).toContain("CALLS OBSERVED");
+    expect(await Bun.file(`${dir}/comparison/report.html`).text()).toContain("Largest self-share differences");
     for (const f of ["report.md", "report.html", "comparison.json", "differential-flame.svg"])
       expect(Bun.file(`${dir}/comparison/${f}`).size).toBeGreaterThan(0);
   } finally {

@@ -23,7 +23,16 @@ pub fn poll(t: u64) {
     });
 }
 
-thread_local! { static FIRST: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) }; }
+thread_local! {
+    static FIRST: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+    static PENDING: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+
+pub fn adopted(id: u64) {
+    if let Some(old) = PENDING.replace(Some(id)) {
+        println!("skip {old}");
+    }
+}
 
 pub fn first_row() {
     FIRST.set(Some(us(Instant::now())));
@@ -137,6 +146,12 @@ pub fn observe(app: App<State>) -> App<State> {
                     1
                 };
                 println!("stage {seq} {:?} {}", e.stage(), sign * us(e.at()) as i64);
+                if e.stage() == FrameStage::Submit
+                    && sign == 1
+                    && let Some(id) = PENDING.take()
+                {
+                    println!("submitted {seq} {id}");
+                }
             }
         }
         _ => {}

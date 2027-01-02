@@ -1,5 +1,6 @@
+import { edges } from "./stacks";
 import type { Recording } from "./scope";
-import type { Sample } from "./native";
+import type { Sample, StateSpan } from "./native";
 
 type Move = Recording["scope"]["moves"][number];
 type Node = { n: number; children: Map<string, Node>; example: number };
@@ -34,6 +35,22 @@ export function scoped(cpu: Sample[], windows: number[][], thread: string) {
     return i < windows.length && s.at >= windows[i][0] && (!thread || s.thread === thread);
   });
 }
+// Clip to the selected wall interval. Unrecorded time is not a wait.
+export function scheduler(states: StateSpan[], start: number, end: number) {
+  const totals = new Map<string, number>();
+  let missing = end - start;
+  for (const { at, ns, state } of states) {
+    if (at >= end) break;
+    const overlap = Math.min(end, at + ns) - Math.max(start, at);
+    if (overlap <= 0) continue;
+    totals.set(state, (totals.get(state) ?? 0) + overlap);
+    missing -= overlap;
+  }
+  if (!totals.size) return null;
+  if (missing > 0) totals.set("Unknown", (totals.get("Unknown") ?? 0) + missing);
+  return totals;
+}
+
 export function interior(m: Pick<Move, "end" | "redraw">) {
   return [(m.end - m.redraw + 1000) * 1000, (m.end - 1000) * 1000 + 1];
 }
@@ -45,7 +62,7 @@ declare const data: Recording,
 declare let selected: number;
 declare function show(): void;
 declare function draw(): void;
-function explorer({ cpu, metal, scope, provenance: p }: Recording) {
+function explorer({ cpu, metal, mainStates, scope, provenance: p }: Recording) {
   const { moves, clock, collections, uncertaintyUs } = scope;
   const el = (id: string) => document.getElementById(id)!;
   const input = (id: string) => el(id) as HTMLInputElement;
@@ -216,6 +233,12 @@ function explorer({ cpu, metal, scope, provenance: p }: Recording) {
         d.ontoggle = () => {
           if (d.open && d.children.length === 1) {
             d.append(text("pre", r.name));
+            const { incoming, outgoing } = edges(samples, r.name);
+            d.append(text("strong", "Call graph · samples"));
+            for (const [f, n] of incoming) d.append(text("pre", `${n} × ${f} → here`));
+            for (const [f, n] of outgoing) d.append(text("pre", `${n} × here → ${f}`));
+            if (!incoming.length && !outgoing.length) d.append(text("pre", "No adjacent frames"));
+            d.append(text("strong", "Outermost callers"));
             for (const [f, n] of [...r.callers].sort((a, b) => b[1] - a[1])) d.append(text("pre", `${n} × ${f}`));
           }
         };
@@ -287,8 +310,15 @@ function explorer({ cpu, metal, scope, provenance: p }: Recording) {
     const total = (us: number) => us ? ms(us) : "0*";
     el("numbers").textContent =
       `Redraw ${ms(m.redraw)} · commit ${total(m.commit)} · layout ${total(m.layout)} · text ${total(m.text)} · paint ${total(m.paint)} · acquire ${total(m.acquire)} · image wait ${ms(m.image)} · GPU ${ms(m.gpu)} · end → present ${ms(m.at - m.end)} ms`;
+    const states = scheduler(mainStates, m.end * 1000, m.at * 1000);
+    el("scheduler").textContent = "Main thread · redraw end → presentation · " + (states
+      ? [...states].map(([state, ns]) => state + " " + ms(ns / 1000) + " ms").join(" · ") +
+        " · anchor half-spread " + ms(uncertaintyUs) + " ms. Overlap, not cause."
+      : "scheduler durations unknown");
     el("path").replaceChildren();
-    row("path", ["Path · partial", "Start", "ms", "Elapsed"], true);
+    const source = m.snapshot === null ? (scope.linked ? "No snapshot link" : "Legacy · timing only")
+      : "Snapshot " + m.snapshot + " → #" + m.seq + (m.pathUs === null ? " · incomplete" : " · " + ms(m.pathUs) + " ms");
+    row("path", [source, "Start", "ms", "Elapsed"], true);
     const left = Math.min(...m.spans.map((s) => s[1])),
       right = Math.max(...m.spans.map((s) => s[2]));
     for (const [title, a, b] of m.spans) {
@@ -319,6 +349,9 @@ function explorer({ cpu, metal, scope, provenance: p }: Recording) {
       range(frameContext[0], frameContext[1]);
     }),
   );
+  if (scope.skipped.length) out.append(text("div", "Superseded snapshots · " + scope.skipped.join(", ")));
+  for (const m of moves) if (m.snapshot !== null)
+    out.append(button("Snapshot " + m.snapshot + " → #" + m.seq + " · " + ms(m.pathUs) + " ms", () => frame(m)));
   const chain = refresh.filter((m) => m.refreshUs != null).sort((a, b) => a.refreshUs! - b.refreshUs!);
   if (chain.length) {
     const n = chain.length,

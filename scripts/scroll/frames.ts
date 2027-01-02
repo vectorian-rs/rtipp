@@ -48,6 +48,15 @@ export function evidence(raw: string, scripted: boolean, cpu?: Sample[], paused 
     const key = seq + name;
     stage.set(key, (stage.get(key) ?? 0) + Number(t));
   }
+  const skipped = numbers("skip").map(([id]) => id);
+  const submitted = numbers("submitted");
+  const snapshots = new Map(submitted.map(([seq, id]) => [seq, id]));
+  assert(
+    submitted.every(([seq, id]) => draws.has(seq) && Number.isSafeInteger(id)) &&
+      snapshots.size === submitted.length &&
+      new Set([...skipped, ...snapshots.values()]).size === skipped.length + submitted.length,
+    "Ambiguous snapshot submission",
+  );
   const counted = new Set(numbers("movement").map(([seq]) => seq));
   const inside = (t: number) => !scripted || (t >= 5_500_000 && t < 11_500_000);
   const sizes = [...new Set(records("size").map((r) => r.join("x")))];
@@ -68,6 +77,7 @@ export function evidence(raw: string, scripted: boolean, cpu?: Sample[], paused 
   const moves = [];
   const presentations: number[] = [];
   const movementTimes: number[] = [];
+  let pending: [number, number][] = [];
   for (const [seq, at] of numbers("present")) {
     const position = positions.get(seq), draw = draws.get(seq);
     assert(position && draw, `Unmatched presentation ${seq}`);
@@ -76,6 +86,8 @@ export function evidence(raw: string, scripted: boolean, cpu?: Sample[], paused 
       continue;
     }
     assert(at > previousAt, "Non-increasing presentation time");
+    const start = draw[0] - draw[3];
+    pending = pending.filter(([, t]) => t > start);
     const refresh = refreshed(draw[0]);
     presentations.push(at);
     const moved = !!previous && previous.some((v, i) => v !== position[i]);
@@ -84,11 +96,12 @@ export function evidence(raw: string, scripted: boolean, cpu?: Sample[], paused 
       movementTimes.push(at);
       const [end, , rows, redraw, runtime, commit, layout, text, paint, atlas, acquire] = draw;
       if (inside(at)) {
-        const start = end - redraw;
         const first = inputs.find(([t]) => t > previousEnd && t <= start);
         moves.push({
           seq,
           at,
+          snapshot: snapshots.get(seq) ?? null,
+          outstanding: pending.slice(),
           interval: at - previousAt,
           movementGap: movedAt ? at - movedAt : null,
           end,
@@ -122,6 +135,7 @@ export function evidence(raw: string, scripted: boolean, cpu?: Sample[], paused 
     previous = position;
     previousAt = at;
     previousEnd = draw[0];
+    pending.push([seq, at]);
   }
   assert(moves.length >= 5, "Not enough presented movement; scroll in the process table");
   const stages = [
@@ -224,6 +238,8 @@ export function evidence(raw: string, scripted: boolean, cpu?: Sample[], paused 
     surface: records("surface"),
     clock,
     collectionStacks,
+    skipped,
+    linked: snapshots.size > 0 || skipped.length > 0,
     discarded,
     stationary,
     labels,

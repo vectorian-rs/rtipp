@@ -104,12 +104,14 @@
       <div>
         <h3 id="sequence"></h3>
         <div id="numbers"></div>
+        <p id="scheduler"></p>
         <div class="pane"><table id="path"></table></div>
       </div>
     </div>
     <p>
-      Elapsed spans in ms relative to redraw start. Update → presented frame is inferred by timing. “Prior
-      capture?” is not an identity join. Unplaced stage totals may overlap; never add them. A zero probe total (0*)
+      Times relative to redraw start in ms. Snapshot IDs link adoption to the first recorded submission, not Metal buffers.
+      Legacy updates and “Prior capture?” are timing associations only. Earlier presentations were outstanding at redraw start,
+      not necessarily blocking it. Unknown spans have no demonstrated cause. Stages overlap; never add them. A zero probe total (0*)
       cannot distinguish sub-µs work from an unobserved stage. — = unavailable. GPU duration has no start time.
     </p>
   </div>
@@ -148,7 +150,7 @@
         </select>
       </h3>
       <div class="pane"><table id="rank"></table></div>
-      <small>Expand for immediate callers. Inclusive counts each symbol once per stack.</small>
+      <small>Expand for the call graph. Self = leaf samples. Inclusive and each directed edge count once per stack, not calls.</small>
     </div>
   </div>
 </div>

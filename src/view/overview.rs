@@ -374,7 +374,8 @@ fn gpu_panel(p: &Palette, info: &crate::sample::Overview, detailed: bool, width:
         .key("summary-GPU")
         .child(meter_line(p, gpu.usage));
     if !detailed {
-        return card;
+        // Leave room for the full 100.0% reading at maximum zoom.
+        return card.px(10.0);
     }
     let shared = gpu.shared.map_or_else(|| "—".into(), memory);
     let card = card
