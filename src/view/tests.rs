@@ -689,7 +689,8 @@ fn selection_groups_actions_and_labels_the_path() {
         assert_eq!((left, row), (x, baseline));
         assert!(path > left + label);
         let [gpu, _, title, _] = rect("GPU");
-        assert!(gpu + title + 4. <= rect("100.0%")[0]);
+        let gap = rect("100.0%")[0] - (gpu + title);
+        assert!(gap >= 4., "width={width}, font={font}, gap={gap}");
     }
 }
 
