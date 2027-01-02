@@ -68,6 +68,11 @@ description = "Compare five name representations on synthetic rows; --live adds 
 env = { MACOSX_DEPLOYMENT_TARGET = "15.0" }
 run = "bun scripts/profile/names.ts"
 
+[tasks."profile:paths"]
+description = "Analyze executable path redundancy on invented data; --live adds one verified full-path capture"
+env = { MACOSX_DEPLOYMENT_TARGET = "15.0" }
+run = "bun scripts/profile/paths.ts"
+
 [tasks."profile:lifetimes"]
 description = "Replay invented snapshot ownership and optionally sample memory for 10, 60 or 480 minutes"
 env = { MACOSX_DEPLOYMENT_TARGET = "15.0" }

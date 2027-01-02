@@ -379,6 +379,14 @@ Use a supported native power instrument alongside the visible benchmark protocol
 - A zero means no calls observed in that scope for that workload.
 - Native frameworks, VM mappings and Metal resources require separate evidence.
 
+### How much executable path data is repeated?
+
+Run `mise run profile:paths` to test a packed, interned path store against invented paths. Add `--live` for one read-only full-path capture. Only aggregate JSON goes to stdout. The live probe uses the sampler’s PID/start checks, not a second list of process names. This is not the default paths-off workload.
+
+Compare `totalBytes` with `uniqueBytes` for exact duplicates. The gap from `uniqueBytes` to `radixBytes` is the additional prefix-sharing opportunity: sort distinct UTF-8 byte strings and subtract each common prefix with its predecessor. Prefixes can end inside a code point; this models byte edges, not independently displayable strings. The diagnostic checks every packed lookup against its verified original and drops the temporary interning index.
+
+These are payload bytes, **not** memory savings. Map buckets, ranges, capacity, temporary storage, trie nodes and reconstruction costs are excluded. Compare allocation, teardown, sorting and rendering on matched inputs, including denial and identity churn, before considering a shipping change.
+
 ### 6. Native code and inlining
 
 - Rust compiles to native arm64 instructions; there is no runtime Rust interpreter.
